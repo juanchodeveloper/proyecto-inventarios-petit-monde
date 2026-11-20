@@ -62,9 +62,11 @@ Anomalías con ejemplos del propio anexo:
 
 `categoria`, `subcategoria`, `proveedor`, `almacen`, `producto`, `inventario` (stock por producto y almacén, con pasillo, estante, mínimo y óptimo), `movimiento_inventario`, `venta` y `venta_detalle`, `transferencia`, `usuario_almacen` (asignación de usuarios a almacenes para RLS) y `bitacora_reporte`. Según la decisión D4, también `orden_compra` y `orden_compra_detalle`.
 
-## 5. Contradicciones del enunciado y decisión recomendada
+## 5. Contradicciones del enunciado y decisión tomada
 
-| # | Problema | Recomendación |
+Las diez decisiones quedaron aprobadas el 19/11/2026.
+
+| # | Problema | Decisión |
 |---|---|---|
 | D1 | Motor mezclado (sección 3) | PostgreSQL 18 |
 | D2 | El Reporte 1 se titula `sp_ReporteRotacionInventario`, pero las pruebas 4 y 10 llaman a `sp_reporte_valoracion_reabastecimiento(1, 10.0)`. Su tabla de salida y su ejemplo de error (fechas) están copiados del Reporte 2 | Usar `sp_reporte_valoracion_reabastecimiento(almacen_id, margen_alerta)`. Salida propia: valor del inventario, estado (Agotado/Crítico/En riesgo/Óptimo), cantidad a pedir y costo de reposición. Validaciones propias: margen negativo y almacén inexistente |
@@ -106,19 +108,23 @@ Anomalías con ejemplos del propio anexo:
 
 No hace falta instalar plugins ni MCP adicionales.
 
-## 9. Plan y estructura del repositorio
+## 9. Plan, calendario y estructura del repositorio
 
-Una rama por fase, unida a `main` con un pull request.
+Entrega: **29/11/2026**. Se trabaja un poco cada día; cada fase va en su propia rama y se une a `main` con un pull request. Criterio general: lo más simple que cumpla exactamente lo pedido.
 
-| Rama | Contenido |
-|---|---|
-| `fase-0/planificacion` | Este documento |
-| `fase-1/esquema` | Normalización, DDL, datos de prueba, DER |
-| `fase-2-3/seguridad` | Roles, permisos y RLS |
-| `fase-4-5/rutinas` | Reportes, rutinas transaccionales y pruebas 1 a 15 |
-| `fase-6/respaldos` | Cálculos de dimensionamiento y cuadro de recuperación |
-| `informe` | Documento técnico y PDF |
-| `revision` | Auditoría final, correcciones y armado del .zip |
+| Fecha | Rama | Trabajo del día |
+|---|---|---|
+| 19/11 | `fase-0/planificacion` | Análisis, decisiones y configuración local de PostgreSQL |
+| 20/11 | `fase-1/esquema` | Tablas normalizadas, restricciones y datos de prueba |
+| 21/11 | `fase-1/esquema` | DER en pgAdmin y documento de normalización y anomalías |
+| 22/11 | `fase-2/rbac` | Roles, GRANT/REVOKE y matriz de permisos |
+| 23/11 | `fase-3/rls` | Políticas RLS por almacén y su demostración |
+| 24/11 | `fase-4/reportes` | Reportes 1 y 2 |
+| 25/11 | `fase-5/transacciones` | Rutinas de venta y transferencia |
+| 26/11 | `fase-5/pruebas` + `fase-6/respaldos` | Pruebas 1 a 15 por rol y cálculos del cuadro de respaldos |
+| 27/11 | `informe` | Documento técnico con la plantilla del TEC |
+| 28/11 | `revision` | Auditoría completa, correcciones y PDF |
+| 29/11 | `main` | Script .sql único, .zip y entrega |
 
 ```
 sql/        scripts por partes (se unen en un solo .sql para la entrega)

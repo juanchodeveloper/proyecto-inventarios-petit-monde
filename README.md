@@ -16,6 +16,16 @@ Motor: PostgreSQL 18.
 | Informe | Pendiente |
 | Revisión y entrega | Pendiente |
 
+## Configuración local (una sola vez)
+
+En PowerShell como administrador, dentro de la carpeta del proyecto:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\configurar_local.ps1
+```
+
+Inicia PostgreSQL 18, guarda la contraseña de `postgres` en `%APPDATA%\postgresql\pgpass.conf` y crea la base `petit_monde`.
+
 ## Entregable
 
 Un `.zip` con el informe en PDF y el script `.sql`.
