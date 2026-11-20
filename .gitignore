@@ -1,0 +1,13 @@
+# credenciales locales
+.env
+*.pgpass
+pgpass.conf
+
+# temporales de Office y Python
+~$*
+__pycache__/
+*.pyc
+
+# sistema
+Thumbs.db
+desktop.ini

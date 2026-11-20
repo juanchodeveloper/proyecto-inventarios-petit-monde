@@ -1,2 +1,21 @@
-# proyecto-inventarios-petit-monde
-Proyecto III Bases de Datos (TEC): auditoría, normalización 3FNBC, RBAC, RLS, reportes y transacciones ACID para el inventario de Petit Monde (PostgreSQL)
+# Proyecto III: Inventarios de Petit Monde
+
+Curso de Bases de Datos (TEC, ATI). Auditoría y rediseño de la base de datos de inventario de la empresa Petit Monde: normalización hasta FNBC, control de acceso por roles (RBAC), seguridad a nivel de fila (RLS), reportes con procedimientos almacenados, rutinas transaccionales (ACID) y un plan teórico de respaldos y recuperación.
+
+Motor: PostgreSQL 18.
+
+## Estado
+
+| Fase | Estado |
+|---|---|
+| 0. Planificación | En curso ([análisis y plan](docs/01_analisis_y_plan.md)) |
+| 1. Esquema normalizado | Pendiente |
+| 2-3. RBAC y RLS | Pendiente |
+| 4-5. Reportes y transacciones | Pendiente |
+| 6. Respaldos y recuperación | Pendiente |
+| Informe | Pendiente |
+| Revisión y entrega | Pendiente |
+
+## Entregable
+
+Un `.zip` con el informe en PDF y el script `.sql`.
