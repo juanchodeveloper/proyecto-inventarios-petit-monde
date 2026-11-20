@@ -8,8 +8,8 @@ Motor: PostgreSQL 18.
 
 | Fase | Estado |
 |---|---|
-| 0. Planificación | En curso ([análisis y plan](docs/01_analisis_y_plan.md)) |
-| 1. Esquema normalizado | Pendiente |
+| 0. Planificación | Lista ([análisis y plan](docs/01_analisis_y_plan.md)) |
+| 1. Esquema normalizado | En curso ([normalización](docs/02_normalizacion.md)) |
 | 2-3. RBAC y RLS | Pendiente |
 | 4-5. Reportes y transacciones | Pendiente |
 | 6. Respaldos y recuperación | Pendiente |
