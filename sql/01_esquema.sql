@@ -10,6 +10,7 @@
 -- (valor total del stock, estado del stock, última entrada) no se guardan.
 -- =====================================================================
 
+SET client_min_messages = warning;   -- oculta los avisos del DROP ... CASCADE
 DROP SCHEMA IF EXISTS inventario CASCADE;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
@@ -170,3 +171,31 @@ CREATE INDEX ix_movimiento_producto_fecha ON movimiento_inventario (producto_id,
 CREATE INDEX ix_movimiento_almacen_fecha  ON movimiento_inventario (almacen_id, fecha);
 CREATE INDEX ix_movimiento_venta          ON movimiento_inventario (venta_id);
 CREATE INDEX ix_movimiento_transferencia  ON movimiento_inventario (transferencia_id);
+
+-- ---------------------------------------------------------------------
+-- Vista de consulta
+-- ---------------------------------------------------------------------
+-- Muestra el inventario como lo veía el cliente en su tabla plana, pero
+-- calculando en el momento el valor total y el estado del stock.
+-- security_invoker = true hace que la vista se consulte con los permisos
+-- y las políticas RLS de quien la usa, no con las del dueño de la vista.
+CREATE VIEW v_inventario_valorizado WITH (security_invoker = true) AS
+SELECT i.almacen_id,
+       a.nombre                         AS almacen,
+       p.sku,
+       p.nombre                         AS producto,
+       c.nombre                         AS categoria,
+       s.nombre                         AS subcategoria,
+       i.cantidad,
+       i.stock_minimo,
+       i.stock_optimo,
+       p.costo_unitario,
+       i.cantidad * p.costo_unitario    AS valor_total_stock,
+       CASE WHEN i.cantidad = 0 THEN 'Agotado'
+            WHEN i.cantidad < i.stock_minimo THEN 'Reordenar'
+            ELSE 'En Stock' END         AS estado_stock
+FROM inventario i
+JOIN producto p     ON p.producto_id = i.producto_id
+JOIN subcategoria s ON s.subcategoria_id = p.subcategoria_id
+JOIN categoria c    ON c.categoria_id = s.categoria_id
+JOIN almacen a      ON a.almacen_id = i.almacen_id;
