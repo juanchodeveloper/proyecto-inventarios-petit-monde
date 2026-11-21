@@ -12,6 +12,7 @@
 
 SET client_min_messages = warning;   -- oculta los avisos del DROP ... CASCADE
 DROP SCHEMA IF EXISTS inventario CASCADE;
+RESET client_min_messages;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
 
