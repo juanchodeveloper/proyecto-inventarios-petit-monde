@@ -11,7 +11,7 @@ Motor: PostgreSQL 18.
 | 0. Planificación | Lista ([análisis y plan](docs/01_analisis_y_plan.md)) |
 | 1. Esquema normalizado | Lista ([normalización y DER](docs/02_normalizacion.md)) |
 | 2. RBAC | Lista ([roles y matriz de permisos](docs/03_rbac.md)) |
-| 3. RLS | Pendiente |
+| 3. RLS | Lista ([arquitectura y pruebas](docs/04_rls.md)) |
 | 4-5. Reportes y transacciones | Pendiente |
 | 6. Respaldos y recuperación | Pendiente |
 | Informe | Pendiente |
