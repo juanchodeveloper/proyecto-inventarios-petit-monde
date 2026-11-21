@@ -14,7 +14,7 @@ Motor: PostgreSQL 18.
 | 3. RLS | Lista ([arquitectura y pruebas](docs/04_rls.md)) |
 | 4. Reportes | Lista ([reportes y resultados](docs/05_reportes.md)) |
 | 5. Transacciones y pruebas | Lista ([rutinas transaccionales](docs/06_transacciones.md) y [pruebas 1 a 15](docs/07_pruebas.md)) |
-| 6. Respaldos y recuperación | Pendiente |
+| 6. Respaldos y recuperación | Lista ([cuadro y cálculos](docs/08_respaldos.md)) |
 | Informe | Pendiente |
 | Revisión y entrega | Pendiente |
 
