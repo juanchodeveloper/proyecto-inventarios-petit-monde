@@ -13,7 +13,7 @@ Motor: PostgreSQL 18.
 | 2. RBAC | Lista ([roles y matriz de permisos](docs/03_rbac.md)) |
 | 3. RLS | Lista ([arquitectura y pruebas](docs/04_rls.md)) |
 | 4. Reportes | Lista ([reportes y resultados](docs/05_reportes.md)) |
-| 5. Transacciones y pruebas | En curso ([rutinas transaccionales](docs/06_transacciones.md)) |
+| 5. Transacciones y pruebas | Lista ([rutinas transaccionales](docs/06_transacciones.md) y [pruebas 1 a 15](docs/07_pruebas.md)) |
 | 6. Respaldos y recuperación | Pendiente |
 | Informe | Pendiente |
 | Revisión y entrega | Pendiente |
