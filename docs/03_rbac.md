@@ -1,0 +1,106 @@
+# Fase 2: control de acceso basado en roles (RBAC)
+
+Código: `sql/03_rbac.sql`. Pruebas: `sql/verificar_fase2.sql`. Matriz: `sql/matriz_rbac.sql`.
+
+## 1. Roles
+
+El enunciado pide como mínimo `db_admin`, `inventory_manager` y `auditor`. Se agregó `operador_almacen` por la decisión D3: la prueba 10 necesita un «rol operativo sin permisos gerenciales» que no pueda ejecutar el Reporte 1, y el enunciado dice en otra parte que `inventory_manager` sí debe poder hacerlo. El propio enunciado menciona a los «cajeros/ventas» y al «empleado operativo», que corresponden a este rol.
+
+| Rol | Tipo | Para qué existe |
+|---|---|---|
+| `db_admin` | grupo (`NOLOGIN`, `CREATEROLE`, `BYPASSRLS`) | Administrador general: dueño del esquema y de las tablas, crea usuarios y no queda limitado por RLS |
+| `inventory_manager` | grupo | Gestor de inventario: lee, inserta y actualiza productos y stock; vende, transfiere y ve reportes de su sucursal |
+| `auditor` | grupo | Fiscalización: solo lectura sobre movimientos, ventas, existencias y reportes |
+| `operador_almacen` | grupo | Cajero: registra ventas en su sucursal; no ve costos ni reportes |
+| `usr_gestor_central` | usuario (`LOGIN`) | Miembro de `inventory_manager`, asignado al Almacén Central |
+| `usr_gestor_norte` | usuario (`LOGIN`) | Miembro de `inventory_manager`, asignado a la Bodega Norte |
+| `usr_cajero_norte` | usuario (`LOGIN`) | Miembro de `operador_almacen`, asignado a la Bodega Norte |
+
+Los permisos se dan a los roles de grupo y los usuarios los heredan. Para agregar un empleado basta con `CREATE ROLE ... LOGIN IN ROLE inventory_manager`, sin repetir ningún `GRANT`.
+
+`CREATEROLE` y `BYPASSRLS` son atributos que PostgreSQL **no hereda** por pertenecer a un rol: hay que hacer `SET ROLE db_admin` para usarlos (documentación de PostgreSQL 18, *Role Membership*). Por eso las pruebas del administrador cambian a ese rol directamente.
+
+## 2. Denegar por defecto
+
+PostgreSQL otorga a `PUBLIC` (cualquier usuario) el permiso de conectarse a una base nueva y de ejecutar toda función o procedimiento que se cree. El script revoca todo eso antes de dar permisos:
+
+```sql
+REVOKE ALL ON DATABASE petit_monde FROM PUBLIC;
+REVOKE ALL ON SCHEMA inventario FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA inventario FROM PUBLIC;
+REVOKE ALL ON ALL ROUTINES IN SCHEMA inventario FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON ROUTINES FROM PUBLIC;
+```
+
+La última línea aplica también a los reportes y rutinas que se crean después. Un usuario sin rol asignado recibe `permission denied for schema inventario` en cualquier consulta.
+
+## 3. Matriz de permisos sobre tablas y vistas
+
+La matriz se generó consultando el catálogo de PostgreSQL con `has_table_privilege` y `has_column_privilege` (`sql/matriz_rbac.sql`). Refleja lo que está aplicado en la base, no lo que se pretendía aplicar.
+
+S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la columna `cantidad`, — = sin acceso.
+
+| Objeto | Tipo | `db_admin` | `inventory_manager` | `auditor` | `operador_almacen` |
+|---|---|---|---|---|---|
+| `almacen` | tabla | S, I, U, D | S | S | S |
+| `categoria` | tabla | S, I, U, D | S | S | S |
+| `inventario` | tabla | S, I, U, D | S, I, U | S | S, U(cantidad) |
+| `movimiento_inventario` | tabla | S, I, U, D | S, I | S | S, I |
+| `orden_compra` | tabla | S, I, U, D | S, I, U | S | — |
+| `orden_compra_detalle` | tabla | S, I, U, D | S, I, U | S | — |
+| `producto` | tabla | S, I, U, D | S, I, U | S | S |
+| `proveedor` | tabla | S, I, U, D | S | S | — |
+| `subcategoria` | tabla | S, I, U, D | S | S | S |
+| `transferencia` | tabla | S, I, U, D | S, I | S | — |
+| `venta` | tabla | S, I, U, D | S, I | S | S, I |
+| `venta_detalle` | tabla | S, I, U, D | S, I | S | S, I |
+| `v_inventario_valorizado` | vista | S, I, U, D | S | S | — |
+
+Decisiones detrás de la matriz:
+
+- **Nadie fuera de `db_admin` puede borrar.** Las ventas, transferencias y movimientos son historia: se registran y no se modifican. Si hay un error, se corrige con un movimiento nuevo, lo que mantiene la trazabilidad que pide el caso.
+- **`inventory_manager` lee, inserta y actualiza productos y stock**, que es exactamente lo que pide el enunciado.
+- **`operador_almacen` solo puede cambiar la columna `cantidad`** del stock (permiso a nivel de columna). Puede descontar existencias al vender, pero no tocar el mínimo, el óptimo ni la ubicación.
+- **`operador_almacen` no ve la vista de valorización ni a los proveedores**, porque contienen costos e información comercial.
+- **La vista `v_inventario_valorizado` usa `security_invoker = true`**: se consulta con los permisos y las políticas RLS de quien la usa. Sin esa opción, una vista se ejecuta con los permisos de su dueño y se saltaría el RLS.
+
+## 4. Permisos sobre la base y el esquema
+
+| Permiso | `db_admin` | `inventory_manager` | `auditor` | `operador_almacen` |
+|---|---|---|---|---|
+| `CONNECT` a `petit_monde` | Sí | Sí | Sí | Sí |
+| `TEMPORARY` (tablas temporales) | Sí | Sí | Sí | No |
+| Esquema `inventario` | Dueño | `USAGE` | `USAGE` | `USAGE` |
+| Crear tablas en el esquema | Sí | No | No | No |
+| Crear roles | Sí (`CREATEROLE`) | No | No | No |
+
+`TEMPORARY` se da solo a quienes ejecutan reportes, porque los procedimientos de la Fase 4 usan tablas temporales.
+
+## 5. Permisos sobre procedimientos (se completan en las fases 4 y 5)
+
+| Rutina | `db_admin` | `inventory_manager` | `auditor` | `operador_almacen` |
+|---|---|---|---|---|
+| `sp_reporte_valoracion_reabastecimiento` | Sí | Sí | No | No |
+| `sp_reporte_rotacion_inventario` | Sí | Sí | Sí | No |
+| Rutina 1: venta (checkout) | Sí | Sí | No | Sí |
+| Rutina 2: transferencia | Sí | Sí | No | No |
+
+Esta tabla sale de las secciones de seguridad de cada reporte y rutina del enunciado. Cuando las rutinas existan, se regenerará desde el catálogo igual que la matriz de tablas.
+
+## 6. Comprobación
+
+`sql/verificar_fase2.sql` se ejecutó en PostgreSQL 18.4. Resultados:
+
+| Rol | Acción | Resultado |
+|---|---|---|
+| `db_admin` | `CREATE TABLE`, `GRANT`, `REVOKE`, `DROP TABLE`, `CREATE ROLE` | Todo permitido |
+| `inventory_manager` | `CREATE ROLE` | `ERROR: permission denied to create role` (resultado esperado de la prueba 2) |
+| `inventory_manager` | `CREATE TABLE` en el esquema | `ERROR: permission denied for schema inventario` |
+| `inventory_manager` | `DROP TABLE producto` | `ERROR: must be owner of table producto` |
+| `inventory_manager` | `DELETE` en movimientos | `ERROR: permission denied for table movimiento_inventario` |
+| `inventory_manager` | `UPDATE` e `INSERT` en `producto` | Permitido |
+| `auditor` | Consultar movimientos y la vista | Permitido (254 movimientos) |
+| `auditor` | `INSERT` en `producto` | `ERROR: permission denied for table producto` (resultado esperado de la prueba 11) |
+| `operador_almacen` | Consultar la vista de valorización | `ERROR: permission denied for view v_inventario_valorizado` |
+| `operador_almacen` | Cambiar `stock_minimo` | `ERROR: permission denied for table inventario` |
+| Usuario sin rol | Cualquier consulta | `ERROR: permission denied for schema inventario` |
