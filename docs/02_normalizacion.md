@@ -213,7 +213,11 @@ erDiagram
     }
 ```
 
-El DER definitivo que pide el enunciado («en su motor de base de datos») se genera con la herramienta ERD de pgAdmin a partir de las tablas creadas.
+### DER definitivo generado en el motor
+
+El enunciado pide el DER «en su motor de base de datos». Se generó con la herramienta ERD de pgAdmin 4 (versión 9.19), conectada a la base `petit_monde`. pgAdmin lee las 12 tablas y las 19 llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama refleja exactamente lo que está implementado. El archivo editable es `der_petit_monde.pgerd`.
+
+![DER de petit_monde generado en pgAdmin](der_petit_monde.png)
 
 ## 8. Comprobación
 
