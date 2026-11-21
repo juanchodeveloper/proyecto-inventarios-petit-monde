@@ -22,9 +22,11 @@ CREATE TABLE usuario_almacen (
 ALTER TABLE usuario_almacen OWNER TO db_admin;
 
 INSERT INTO usuario_almacen (usuario, almacen_id) VALUES
-    ('usr_gestor_central', 1),
-    ('usr_gestor_norte',   2),
-    ('usr_cajero_norte',   2);
+    ('usr_gestor_central',  1),
+    ('usr_gestor_norte',    2),
+    ('usr_gestor_regional', 1),
+    ('usr_gestor_regional', 2),
+    ('usr_cajero_norte',    2);
 
 -- Cada usuario solo puede leer su propia asignación.
 GRANT SELECT ON usuario_almacen TO inventory_manager, operador_almacen;
@@ -61,7 +63,9 @@ ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 -- La condición es la misma en todas: el almacén de la fila tiene que
 -- estar entre los almacenes asignados al usuario de la sesión.
 -- USING filtra lo que se puede leer, actualizar o borrar; WITH CHECK
--- impide insertar o dejar una fila en un almacén ajeno.
+-- impide insertar o dejar una fila en un almacén ajeno. En ventas,
+-- movimientos y transferencias, WITH CHECK también exige que la columna
+-- usuario sea el usuario real de la sesión (no se puede firmar por otro).
 
 CREATE POLICY pol_inventario_sucursal ON inventario
     FOR ALL TO inventory_manager, operador_almacen
@@ -71,12 +75,14 @@ CREATE POLICY pol_inventario_sucursal ON inventario
 CREATE POLICY pol_movimiento_sucursal ON movimiento_inventario
     FOR ALL TO inventory_manager, operador_almacen
     USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+                AND usuario = current_user);
 
 CREATE POLICY pol_venta_sucursal ON venta
     FOR ALL TO inventory_manager, operador_almacen
     USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+                AND usuario = current_user);
 
 CREATE POLICY pol_orden_compra_sucursal ON orden_compra
     FOR ALL TO inventory_manager
@@ -105,7 +111,8 @@ CREATE POLICY pol_transferencia_ver ON transferencia
 CREATE POLICY pol_transferencia_registrar ON transferencia
     FOR INSERT TO inventory_manager
     WITH CHECK (almacen_origen_id  IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-            AND almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+            AND almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+            AND usuario = current_user);
 
 -- ---------------------------------------------------------------------
 -- Auditor: lectura de todas las sucursales

@@ -8,9 +8,10 @@ El filtro se basa en el usuario de la sesión (`current_user`) y en una tabla de
 
 ```
 usuario_almacen (usuario, almacen_id)
-  usr_gestor_central -> 1 (Almacén Central)
-  usr_gestor_norte   -> 2 (Bodega Norte)
-  usr_cajero_norte   -> 2 (Bodega Norte)
+  usr_gestor_central  -> 1 (Almacén Central)
+  usr_gestor_norte    -> 2 (Bodega Norte)
+  usr_gestor_regional -> 1 y 2 (los dos almacenes)
+  usr_cajero_norte    -> 2 (Bodega Norte)
 ```
 
 Las tablas operativas tienen RLS activado y una política con esta condición:
@@ -45,6 +46,7 @@ Los catálogos (`producto`, `categoria`, `proveedor`, `almacen`) no tienen RLS: 
 
 - **`USING`** decide qué filas existen para el usuario al leer, actualizar o borrar. Si la fila no cumple, simplemente no aparece y no se produce error.
 - **`WITH CHECK`** decide qué filas puede insertar o dejar después de un `UPDATE`. Si no cumple, PostgreSQL rechaza la operación con `new row violates row-level security policy`.
+- **La columna `usuario` no se puede falsificar.** En ventas, movimientos y transferencias, el `WITH CHECK` también exige `usuario = current_user`. Sin esa condición, un gestor podría registrar un movimiento a nombre de otra persona y ensuciar la bitácora que revisa el auditor.
 - **`FORCE ROW LEVEL SECURITY`** hace que el RLS aplique también al dueño de la tabla. El administrador sigue libre por `BYPASSRLS`, que es un permiso explícito y no depende de quién sea el dueño.
 
 ### El caso de las transferencias
@@ -54,7 +56,7 @@ El enunciado señala que una transferencia «involucra dos almacenes distintos»
 - **Ver:** el gestor de la Bodega Norte ve las transferencias que salen de su bodega o llegan a ella.
 - **Registrar:** solo puede crear una transferencia si tiene asignados los dos almacenes. Además, sumar stock en el destino choca con la política de `inventario`, así que la operación falla completa.
 
-En la práctica, un gestor de una sola sucursal no puede mover mercancía a otra. Esa operación queda para `db_admin` o para un gestor con ambos almacenes asignados, y por eso la prueba 5 se ejecuta como administrador.
+En la práctica, un gestor de una sola sucursal no puede mover mercancía a otra. Esa operación queda para `db_admin` o para un gestor con ambos almacenes asignados, como `usr_gestor_regional`. La prueba 5 del enunciado dice justamente «el administrador (o gestor autorizado)».
 
 ## 3. Prueba de funcionamiento
 
@@ -82,5 +84,11 @@ El gestor de la Bodega Norte intentando tocar el Almacén Central:
 | `UPDATE inventario SET cantidad = 999 WHERE almacen_id = 1` | `UPDATE 0`: no modifica nada |
 | `INSERT` de un movimiento en el almacén 1 | `ERROR: new row violates row-level security policy for table "movimiento_inventario"` |
 | `INSERT` de una transferencia de la Norte al Central | `ERROR: new row violates row-level security policy for table "transferencia"` |
+| `INSERT` de un movimiento propio firmado como `usr_gestor_central` | `ERROR: new row violates row-level security policy for table "movimiento_inventario"` |
+
+Otros casos comprobados:
+
+- `usr_gestor_regional`, con los dos almacenes, sí puede registrar una transferencia del Central a la Norte.
+- `usr_cajero_norte` puede leer el SKU, el nombre y el precio de los productos, pero `SELECT costo_unitario FROM producto` da `ERROR: permission denied for table producto`.
 
 Después de esos intentos, `db_admin` confirma que las existencias del Almacén Central siguen iguales. La vista respeta el RLS porque se creó con `security_invoker = true`; sin esa opción, se ejecutaría con los permisos de su dueño y mostraría todo.

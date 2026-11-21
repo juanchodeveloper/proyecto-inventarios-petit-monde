@@ -12,11 +12,15 @@ El enunciado pide como mínimo `db_admin`, `inventory_manager` y `auditor`. Se a
 | `inventory_manager` | grupo | Gestor de inventario: lee, inserta y actualiza productos y stock; vende, transfiere y ve reportes de su sucursal |
 | `auditor` | grupo | Fiscalización: solo lectura sobre movimientos, ventas, existencias y reportes |
 | `operador_almacen` | grupo | Cajero: registra ventas en su sucursal; no ve costos ni reportes |
+| `usr_admin` | usuario (`LOGIN`) | Miembro de `db_admin`; hace `SET ROLE db_admin` para administrar |
 | `usr_gestor_central` | usuario (`LOGIN`) | Miembro de `inventory_manager`, asignado al Almacén Central |
 | `usr_gestor_norte` | usuario (`LOGIN`) | Miembro de `inventory_manager`, asignado a la Bodega Norte |
+| `usr_gestor_regional` | usuario (`LOGIN`) | Miembro de `inventory_manager`, asignado a los dos almacenes (es el «gestor autorizado» de la prueba 5) |
 | `usr_cajero_norte` | usuario (`LOGIN`) | Miembro de `operador_almacen`, asignado a la Bodega Norte |
 
 Los permisos se dan a los roles de grupo y los usuarios los heredan. Para agregar un empleado basta con `CREATE ROLE ... LOGIN IN ROLE inventory_manager`, sin repetir ningún `GRANT`.
+
+Desde PostgreSQL 16, `CREATEROLE` solo permite administrar los roles sobre los que se tiene `ADMIN OPTION`. Por eso el script le da a `db_admin` esa opción sobre los demás roles (`WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`): puede agregar o quitar miembros y modificarlos, pero no hereda sus permisos.
 
 `CREATEROLE` y `BYPASSRLS` son atributos que PostgreSQL **no hereda** por pertenecer a un rol: hay que hacer `SET ROLE db_admin` para usarlos (documentación de PostgreSQL 18, *Role Membership*). Por eso las pruebas del administrador cambian a ese rol directamente.
 
@@ -38,7 +42,7 @@ La última línea aplica también a los reportes y rutinas que se crean después
 
 La matriz se generó consultando el catálogo de PostgreSQL con `has_table_privilege` y `has_column_privilege` (`sql/matriz_rbac.sql`). Refleja lo que está aplicado en la base, no lo que se pretendía aplicar.
 
-S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la columna `cantidad`, — = sin acceso.
+S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la columna `cantidad`, S(sin costos) = SELECT de todas las columnas menos `costo_unitario`, — = sin acceso.
 
 | Objeto | Tipo | `db_admin` | `inventory_manager` | `auditor` | `operador_almacen` |
 |---|---|---|---|---|---|
@@ -46,12 +50,13 @@ S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la 
 | `categoria` | tabla | S, I, U, D | S | S | S |
 | `inventario` | tabla | S, I, U, D | S, I, U | S | S, U(cantidad) |
 | `movimiento_inventario` | tabla | S, I, U, D | S, I | S | S, I |
-| `orden_compra` | tabla | S, I, U, D | S, I, U | S | — |
-| `orden_compra_detalle` | tabla | S, I, U, D | S, I, U | S | — |
-| `producto` | tabla | S, I, U, D | S, I, U | S | S |
+| `orden_compra` | tabla | S, I, U, D | S | S | — |
+| `orden_compra_detalle` | tabla | S, I, U, D | S | S | — |
+| `producto` | tabla | S, I, U, D | S, I, U | S | S(sin costos) |
 | `proveedor` | tabla | S, I, U, D | S | S | — |
 | `subcategoria` | tabla | S, I, U, D | S | S | S |
 | `transferencia` | tabla | S, I, U, D | S, I | S | — |
+| `usuario_almacen` | tabla | S, I, U, D | S | — | S |
 | `venta` | tabla | S, I, U, D | S, I | S | S, I |
 | `venta_detalle` | tabla | S, I, U, D | S, I | S | S, I |
 | `v_inventario_valorizado` | vista | S, I, U, D | S | S | — |
@@ -59,9 +64,11 @@ S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la 
 Decisiones detrás de la matriz:
 
 - **Nadie fuera de `db_admin` puede borrar.** Las ventas, transferencias y movimientos son historia: se registran y no se modifican. Si hay un error, se corrige con un movimiento nuevo, lo que mantiene la trazabilidad que pide el caso.
-- **`inventory_manager` lee, inserta y actualiza productos y stock**, que es exactamente lo que pide el enunciado.
+- **`inventory_manager` lee, inserta y actualiza productos y stock**, que es exactamente lo que pide el enunciado. Las órdenes de compra solo las consulta, porque el Reporte 1 necesita las unidades pendientes y nada más.
 - **`operador_almacen` solo puede cambiar la columna `cantidad`** del stock (permiso a nivel de columna). Puede descontar existencias al vender, pero no tocar el mínimo, el óptimo ni la ubicación.
-- **`operador_almacen` no ve la vista de valorización ni a los proveedores**, porque contienen costos e información comercial.
+- **`operador_almacen` no ve costos**: no tiene acceso a la vista de valorización ni a los proveedores, y en `producto` puede leer todas las columnas menos `costo_unitario`.
+- **`usuario_almacen`** solo la leen los roles que tienen RLS por sucursal, y cada usuario ve únicamente su propia fila (ver Fase 3).
+- **El cajero tiene permisos directos sobre ventas y stock.** Las rutinas se ejecutan con los permisos de quien las llama (`SECURITY INVOKER`), para que el RLS limite la operación a su sucursal. El enunciado prohíbe las inserciones directas solo al auditor y a usuarios genéricos, no a los roles operativos.
 - **La vista `v_inventario_valorizado` usa `security_invoker = true`**: se consulta con los permisos y las políticas RLS de quien la usa. Sin esa opción, una vista se ejecuta con los permisos de su dueño y se saltaría el RLS.
 
 ## 4. Permisos sobre la base y el esquema

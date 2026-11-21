@@ -53,7 +53,27 @@ FROM inventario i JOIN producto p USING (producto_id)
 WHERE i.almacen_id = 1 ORDER BY p.sku;
 RESET ROLE;
 
-\echo '=== 5. Cada usuario solo ve su propia asignación ==='
+\echo '=== 5. No se puede firmar un movimiento con otro usuario ==='
+SET ROLE usr_gestor_norte;
+INSERT INTO movimiento_inventario (producto_id, almacen_id, tipo, cantidad, usuario)
+VALUES (1, 2, 'SALIDA', 1, 'usr_gestor_central');                    -- DEBE FALLAR (RLS)
+RESET ROLE;
+
+\echo '=== 6. El gestor regional (almacenes 1 y 2) sí puede registrar una transferencia ==='
+SET ROLE usr_gestor_regional;
+BEGIN;
+INSERT INTO transferencia (almacen_origen_id, almacen_destino_id, producto_id, cantidad)
+VALUES (1, 2, 3, 1);                                                  -- permitido
+ROLLBACK;
+RESET ROLE;
+
+\echo '=== 7. El cajero no ve el costo de los productos ==='
+SET ROLE usr_cajero_norte;
+SELECT sku, nombre, precio_venta FROM producto ORDER BY sku LIMIT 2;  -- permitido
+SELECT sku, costo_unitario FROM producto;                             -- DEBE FALLAR
+RESET ROLE;
+
+\echo '=== 8. Cada usuario solo ve su propia asignación ==='
 SET ROLE usr_gestor_norte;
 SELECT * FROM usuario_almacen;
 RESET ROLE;
