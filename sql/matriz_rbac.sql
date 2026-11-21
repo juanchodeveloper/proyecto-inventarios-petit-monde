@@ -14,7 +14,8 @@ objetos AS (
 )
 SELECT o.relname AS objeto, o.tipo, r.rol,
        concat_ws(', ',
-           CASE WHEN has_table_privilege(r.rol, o.oid, 'SELECT') THEN 'S' END,
+           CASE WHEN has_table_privilege(r.rol, o.oid, 'SELECT') THEN 'S'
+                WHEN has_any_column_privilege(r.rol, o.oid, 'SELECT') THEN 'S(sin costos)' END,
            CASE WHEN has_table_privilege(r.rol, o.oid, 'INSERT') THEN 'I' END,
            CASE WHEN has_table_privilege(r.rol, o.oid, 'UPDATE') THEN 'U'
                 WHEN o.tiene_cantidad THEN
