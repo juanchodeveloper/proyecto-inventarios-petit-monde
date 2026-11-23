@@ -11,7 +11,7 @@ El Anexo 1 tiene 21 columnas en una sola tabla. Cada fila mezcla cuatro cosas di
 | Tipo | Ejemplo tomado del anexo | Consecuencia |
 |---|---|---|
 | Actualización | El teléfono `+506 8888-1111` de Tech Supplies Co. aparece en las filas 1001 y 1002 | Si cambia, hay que editar cada fila. Si se olvida una, el proveedor queda con dos teléfonos distintos |
-| Actualización | «Almacén Central» y «Cartago, Costa Rica» se repiten en cinco filas | Un cambio de dirección exige tocar las cinco filas |
+| Actualización | «Almacén Central» y «Cartago, Costa Rica» se repiten en cuatro filas | Un cambio de dirección exige tocar las cuatro filas |
 | Inserción | No hay forma de registrar un proveedor nuevo sin productos | Habría que inventar una fila de producto o dejar columnas vacías |
 | Inserción | Lo mismo con un almacén nuevo que todavía está vacío | La estructura obliga a crear stock ficticio |
 | Borrado | Si se eliminan ACC-301 y ACC-302 | Se pierde todo lo que se sabía de Importadora Global y de la Bodega Norte |

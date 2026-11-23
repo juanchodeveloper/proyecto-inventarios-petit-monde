@@ -1,0 +1,1173 @@
+{
+  "curso_codigo": "[CÓDIGO]",
+  "curso_nombre": "Bases de Datos",
+  "encabezado": "Auditoría y Rediseño",
+  "profesor": "Jacqueline Tatiana Solís Céspedes",
+  "etiqueta_profesor": "PROFESORA:",
+  "titulo": "Auditoría diagnóstica del sistema de gestión de inventarios",
+  "subtitulos": [
+    "Proyecto III",
+    "Caso Petit Monde"
+  ],
+  "integrantes": [
+    "Andres Belisario Bello Ramirez",
+    "Juan Pablo Picado Salas"
+  ],
+  "semestre": "II Semestre",
+  "anio": "2026",
+  "contenido": [
+    {
+      "tipo": "h1",
+      "texto": "Introducción"
+    },
+    {
+      "tipo": "p",
+      "texto": "Petit Monde controla su inventario con una sola tabla plana que mezcla en cada fila los datos del producto, el almacén donde está, el proveedor y la última entrada de mercadería. En este proyecto auditamos esa estructura y la rediseñamos en PostgreSQL 18. La normalizamos hasta la forma normal de Boyce-Codd, agregamos control de acceso por roles (RBAC) y seguridad a nivel de fila (RLS), programamos los dos reportes y las dos rutinas transaccionales del enunciado y propusimos un plan de respaldos y recuperación."
+    },
+    {
+      "tipo": "p",
+      "texto": "Este informe documenta lo que piden los requisitos de entrega: el análisis de normalización, la matriz de permisos RBAC, la arquitectura y las pruebas de las políticas de RLS, y el cuadro de recuperación y respaldos. El código completo, con los datos de prueba, los procedimientos almacenados y las pruebas 1 a 15, está en el archivo Proyecto_III_Petit_Monde.sql que acompaña este documento."
+    },
+    {
+      "tipo": "p",
+      "texto": "Como herramienta de apoyo usamos Claude (Anthropic, 2026), un modelo de lenguaje, para el diseño de las tablas y las políticas de seguridad, la escritura y depuración del código SQL, los cálculos del plan de respaldos y la redacción. Todo el código se ejecutó en PostgreSQL 18.4 y los resultados que aparecen en este informe salen de esas ejecuciones."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Decisiones de interpretación"
+    },
+    {
+      "tipo": "p",
+      "texto": "El enunciado mezcla sintaxis de SQL Server con mensajes de PostgreSQL y tiene algunas diferencias entre sus secciones. La Tabla 1 resume cómo las resolvimos."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Decisiones tomadas ante diferencias del enunciado",
+      "encabezados": [
+        "Tema",
+        "Lo que indica el enunciado",
+        "Decisión"
+      ],
+      "anchos_cm": [
+        2.8,
+        7.0,
+        6.8
+      ],
+      "filas": [
+        [
+          "Motor",
+          "Usa @parámetros, RAISERROR, TRY...CATCH y CREATE SECURITY POLICY (SQL Server), pero los resultados esperados son mensajes de PostgreSQL",
+          "PostgreSQL 18. TRY...CATCH se implementa con bloques EXCEPTION, RAISERROR con RAISE EXCEPTION y las políticas con CREATE POLICY"
+        ],
+        [
+          "Nombre del Reporte 1",
+          "Lo titula sp_ReporteRotacionInventario, pero las pruebas 4 y 10 llaman a sp_reporte_valoracion_reabastecimiento",
+          "Se usa el nombre de las pruebas"
+        ],
+        [
+          "Prueba 10",
+          "Espera permission denied para inventory_manager, aunque otra sección dice que ese rol sí ejecuta el Reporte 1",
+          "Se crea el rol operador_almacen, para los cajeros, y la prueba 10 corre con ese rol"
+        ],
+        [
+          "Unidades pendientes y stock óptimo",
+          "El Reporte 1 los necesita, pero el Anexo 1 no los trae",
+          "Se agregan las tablas orden_compra y orden_compra_detalle y la columna stock_optimo, con valores de prueba supuestos"
+        ],
+        [
+          "Producto ELE-105",
+          "Aparece en la salida esperada del Reporte 2, pero no en el Anexo 1",
+          "Se agrega a los datos de prueba con movimientos que reproducen esa salida"
+        ],
+        [
+          "Días restantes de ELE-105",
+          "La salida esperada indica 1166 días",
+          "El resultado es 1050: el ejemplo dividió 35 entre 0.03 ya redondeado, y el valor exacto es 35 / (3/90)"
+        ],
+        [
+          "Temporada alta",
+          "Indica un incremento de hasta un 250 %",
+          "Se dimensiona con el peor caso, 3.5 veces el volumen normal"
+        ]
+      ]
+    },
+    {
+      "tipo": "h1",
+      "texto": "Análisis de normalización"
+    },
+    {
+      "tipo": "h2",
+      "texto": "Estructura original y anomalías"
+    },
+    {
+      "tipo": "p",
+      "texto": "El Anexo 1 tiene 21 columnas y seis filas. La clave natural de cada fila es la pareja (SKU, almacén), porque un mismo producto puede estar en varios almacenes; el ID Registro es un consecutivo sin significado propio. Al revisar los datos encontramos las anomalías de la Tabla 2."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Anomalías encontradas en la tabla original",
+      "encabezados": [
+        "Tipo",
+        "Ejemplo en el Anexo 1",
+        "Consecuencia"
+      ],
+      "anchos_cm": [
+        2.8,
+        6.6,
+        7.2
+      ],
+      "fuente": "elaboración propia a partir del Anexo 1 del enunciado",
+      "filas": [
+        [
+          "Actualización",
+          "El teléfono +506 8888-1111 de Tech Supplies Co. se repite en los registros 1001 y 1002",
+          "Si cambia, hay que editar cada fila; si se olvida una, el proveedor queda con dos teléfonos distintos"
+        ],
+        [
+          "Actualización",
+          "«Almacén Central» y «Cartago, Costa Rica» se repiten en cuatro filas",
+          "Un cambio de dirección obliga a modificar todas esas filas"
+        ],
+        [
+          "Inserción",
+          "No se puede registrar un proveedor nuevo que todavía no tenga productos",
+          "Habría que inventar una fila de producto o dejar columnas vacías"
+        ],
+        [
+          "Inserción",
+          "Tampoco un almacén nuevo que todavía esté vacío",
+          "La estructura obliga a crear stock ficticio"
+        ],
+        [
+          "Borrado",
+          "Si se eliminan ACC-301 y ACC-302",
+          "Se pierde todo lo que se sabe de Importadora Global y de la Bodega Norte"
+        ],
+        [
+          "Borrado",
+          "Si se eliminan OFF-201 y OFF-202",
+          "Desaparecen el proveedor Muebles & Confort y la categoría Muebles"
+        ],
+        [
+          "Inconsistencia",
+          "Valor Total Stock y Estado Stock se guardan aparte de la cantidad",
+          "Si se actualiza la cantidad y no esos campos, la tabla se contradice"
+        ]
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Dependencias funcionales"
+    },
+    {
+      "tipo": "p",
+      "texto": "Con la clave (SKU, almacén) identificamos estas dependencias funcionales:"
+    },
+    {
+      "tipo": "vinetas",
+      "items": [
+        "SKU → producto, subcategoría, costo unitario, precio de venta y proveedor.",
+        "Proveedor → contacto, teléfono y país del proveedor.",
+        "Almacén → ubicación (ciudad y país).",
+        "(SKU, almacén) → pasillo, estante, cantidad y stock mínimo.",
+        "(Cantidad, costo) → valor total del stock, y (cantidad, stock mínimo) → estado del stock. Los dos son valores calculados."
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "La subcategoría no determina la categoría: «Periféricos» aparece en Electrónica (ELE-102) y en Accesorios (ACC-301), así que una subcategoría se identifica por la pareja (categoría, nombre). La fecha y la cantidad de la última entrada tampoco describen al producto, porque pertenecen al historial de movimientos."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Primera, segunda y tercera forma normal"
+    },
+    {
+      "tipo": "p",
+      "texto": "Para la primera forma normal separamos la ubicación «Cartago, Costa Rica» en ciudad y país, y convertimos los montos, que en el anexo son texto con el signo $, a NUMERIC(12,2). El signo se agrega solo al presentar los datos."
+    },
+    {
+      "tipo": "p",
+      "texto": "En la segunda forma normal quitamos las dependencias parciales de la clave. Lo que depende solo del SKU pasó a la tabla producto y lo que depende solo del almacén pasó a almacen. En inventario quedaron únicamente el pasillo, el estante, la cantidad, el stock mínimo y el stock óptimo, que dependen de los dos."
+    },
+    {
+      "tipo": "p",
+      "texto": "Para la tercera forma normal eliminamos las dependencias transitivas. Los datos del proveedor pasaron a la tabla proveedor y el producto guarda solo su proveedor_id. La categoría quedó en su propia tabla y se llega a ella a través de la subcategoría. El valor total y el estado del stock se eliminaron porque los calcula la vista v_inventario_valorizado, y la última entrada se obtiene de la tabla movimiento_inventario."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Verificación de la forma normal de Boyce-Codd"
+    },
+    {
+      "tipo": "p",
+      "texto": "Una tabla está en FNBC cuando todos sus determinantes son claves candidatas. La Tabla 3 muestra la revisión de cada tabla del esquema."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Revisión de la FNBC por tabla",
+      "encabezados": [
+        "Tabla",
+        "Claves candidatas",
+        "Determinantes",
+        "¿FNBC?"
+      ],
+      "anchos_cm": [
+        4.6,
+        6.0,
+        4.0,
+        2.0
+      ],
+      "columnas_centradas": [
+        3
+      ],
+      "filas": [
+        [
+          "categoria",
+          "categoria_id; nombre",
+          "Las claves candidatas",
+          "Sí"
+        ],
+        [
+          "subcategoria",
+          "subcategoria_id; (categoria_id, nombre)",
+          "Las claves candidatas",
+          "Sí"
+        ],
+        [
+          "proveedor",
+          "proveedor_id; nombre",
+          "Las claves candidatas",
+          "Sí"
+        ],
+        [
+          "almacen",
+          "almacen_id; nombre",
+          "Las claves candidatas",
+          "Sí"
+        ],
+        [
+          "producto",
+          "producto_id; sku",
+          "Las claves candidatas",
+          "Sí"
+        ],
+        [
+          "inventario",
+          "(producto_id, almacen_id)",
+          "La clave",
+          "Sí"
+        ],
+        [
+          "orden_compra / detalle",
+          "orden_compra_id / (orden_compra_id, producto_id)",
+          "La clave",
+          "Sí"
+        ],
+        [
+          "venta / venta_detalle",
+          "venta_id / (venta_id, producto_id)",
+          "La clave",
+          "Sí"
+        ],
+        [
+          "transferencia",
+          "transferencia_id",
+          "La clave",
+          "Sí"
+        ],
+        [
+          "movimiento_inventario",
+          "movimiento_id",
+          "La clave",
+          "Sí"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "El único caso delicado fue la subcategoría. Con el nombre como clave, «Periféricos» chocaría entre dos categorías, por eso la restricción UNIQUE es (categoria_id, nombre)."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Tablas agregadas, restricciones y tipos de datos"
+    },
+    {
+      "tipo": "p",
+      "texto": "El anexo describe solo el estado actual del inventario. Para las ventas, las transferencias, la bitácora de movimientos y las unidades pendientes del Reporte 1 agregamos las tablas venta, venta_detalle, transferencia, movimiento_inventario, orden_compra y orden_compra_detalle. En venta_detalle sí se guarda el precio unitario, porque es el precio cobrado en ese momento y el del producto puede cambiar después. La Tabla 4 resume las restricciones y los tipos de datos principales."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Restricciones y tipos de datos del esquema",
+      "encabezados": [
+        "Decisión",
+        "Motivo"
+      ],
+      "anchos_cm": [
+        7.0,
+        9.6
+      ],
+      "filas": [
+        [
+          "Claves INT GENERATED ALWAYS AS IDENTITY",
+          "Claves numéricas autogeneradas; los parámetros del enunciado son INT"
+        ],
+        [
+          "movimiento_id de tipo BIGINT",
+          "Es la tabla que más crece (entre 15 000 y 20 000 transacciones diarias)"
+        ],
+        [
+          "NUMERIC(12,2) en montos",
+          "Exactitud decimal, sin los errores de redondeo de FLOAT"
+        ],
+        [
+          "TIMESTAMPTZ en fechas de eventos",
+          "Guarda el momento exacto con zona horaria"
+        ],
+        [
+          "VARCHAR(n) en textos",
+          "Límite explícito; PostgreSQL rechaza el dato que se pasa del límite en vez de truncarlo"
+        ],
+        [
+          "CHECK (cantidad >= 0)",
+          "No se puede vender ni trasladar más de lo que hay"
+        ],
+        [
+          "CHECK (stock_optimo >= stock_minimo) y CHECK (precio_venta >= costo_unitario)",
+          "Evitan valores contradictorios o errores de digitación"
+        ],
+        [
+          "CHECK de formato en sku y telefono, y de lista en tipo y estado",
+          "Solo se aceptan valores válidos, como ELE-101 o ENTRADA/SALIDA"
+        ],
+        [
+          "ON DELETE RESTRICT en catálogos y CASCADE en detalles",
+          "No se borra un proveedor, almacén o producto con datos asociados; al borrar una venta se borra su detalle"
+        ],
+        [
+          "Índices en todas las llaves foráneas y en (producto_id, fecha) y (almacen_id, fecha)",
+          "PostgreSQL no indexa las llaves foráneas por su cuenta, y los reportes filtran por esas columnas"
+        ]
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Diagrama entidad-relación"
+    },
+    {
+      "tipo": "p",
+      "texto": "La Figura 1 es el DER generado con la herramienta ERD de pgAdmin 4 a partir de la base implementada. pgAdmin lee las tablas y las llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama muestra lo que está creado en el motor. Incluye las doce tablas del modelo de inventario; las tablas de apoyo usuario_almacen y bitacora_reporte se crean en los scripts de seguridad y de reportes y se describen en la sección 4 y en el script."
+    },
+    {
+      "tipo": "figura",
+      "imagen": "../docs/der_petit_monde.png",
+      "titulo": "Diagrama entidad-relación de la base petit_monde",
+      "ancho_cm": 16.0,
+      "fuente": "elaboración propia con pgAdmin 4"
+    },
+    {
+      "tipo": "h2",
+      "texto": "Comprobación del diseño"
+    },
+    {
+      "tipo": "p",
+      "texto": "Para validar el diseño reconstruimos el Anexo 1 con un JOIN de las tablas normalizadas y obtuvimos las seis filas con los mismos valores, incluidos el valor total, el estado y la última entrada calculados. En los siete productos, las entradas menos las salidas dan la cantidad actual. Las restricciones rechazaron los seis casos inválidos que probamos: stock óptimo menor que el mínimo, cantidad negativa, SKU repetido, precio menor que el costo, transferencia al mismo almacén y borrado de un proveedor con productos. Además, ya se puede registrar un proveedor o un almacén sin productos."
+    },
+    {
+      "tipo": "h1",
+      "texto": "Matriz de permisos RBAC"
+    },
+    {
+      "tipo": "h2",
+      "texto": "Roles y usuarios"
+    },
+    {
+      "tipo": "p",
+      "texto": "El enunciado pide como mínimo los roles db_admin, inventory_manager y auditor. Agregamos operador_almacen para los cajeros que menciona la Rutina 1, y lo usamos en la prueba 10 (Tabla 1). Los permisos se asignan a estos roles de grupo, que no inician sesión, y los usuarios los heredan. La Tabla 5 muestra los roles y los usuarios de prueba."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Roles de grupo y usuarios de prueba",
+      "encabezados": [
+        "Rol o usuario",
+        "Tipo",
+        "Función"
+      ],
+      "anchos_cm": [
+        4.2,
+        3.4,
+        9.0
+      ],
+      "filas": [
+        [
+          "db_admin",
+          "Grupo (CREATEROLE, BYPASSRLS)",
+          "Administrador general: dueño del esquema y de las tablas, crea usuarios y no queda limitado por el RLS"
+        ],
+        [
+          "inventory_manager",
+          "Grupo",
+          "Gestor de inventario: lee, inserta y actualiza productos y stock; vende, transfiere y consulta reportes de sus sucursales"
+        ],
+        [
+          "auditor",
+          "Grupo",
+          "Fiscalización: solo lectura sobre existencias, ventas, movimientos y reportes"
+        ],
+        [
+          "operador_almacen",
+          "Grupo",
+          "Cajero: registra ventas en su sucursal; no ve costos ni reportes"
+        ],
+        [
+          "usr_admin",
+          "Usuario",
+          "Miembro de db_admin"
+        ],
+        [
+          "usr_gestor_central",
+          "Usuario",
+          "Miembro de inventory_manager, asignado al Almacén Central"
+        ],
+        [
+          "usr_gestor_norte",
+          "Usuario",
+          "Miembro de inventory_manager, asignado a la Bodega Norte"
+        ],
+        [
+          "usr_gestor_regional",
+          "Usuario",
+          "Miembro de inventory_manager, asignado a los dos almacenes"
+        ],
+        [
+          "usr_cajero_norte",
+          "Usuario",
+          "Miembro de operador_almacen, asignado a la Bodega Norte"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "CREATEROLE y BYPASSRLS no se heredan por pertenecer a un rol; para usarlos hay que ejecutar SET ROLE db_admin (PostgreSQL Global Development Group, s.f.-b). Desde PostgreSQL 16, además, CREATEROLE solo permite administrar los roles sobre los que se tiene ADMIN OPTION, por lo que db_admin recibe esa opción sobre los demás roles sin heredar sus permisos."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Denegación por defecto"
+    },
+    {
+      "tipo": "p",
+      "texto": "PostgreSQL permite por defecto que cualquier usuario (PUBLIC) se conecte a una base nueva y ejecute las funciones que se creen en ella. Antes de otorgar permisos revocamos todo eso sobre la base, el esquema, las tablas y las rutinas, y con ALTER DEFAULT PRIVILEGES lo extendimos a las rutinas que se crearan después. Un usuario sin rol asignado recibe permission denied for schema inventario en cualquier consulta, y cada permiso de los roles se otorga de forma explícita."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Matriz sobre tablas y vistas"
+    },
+    {
+      "tipo": "p",
+      "texto": "La Tabla 6 se generó consultando el catálogo de PostgreSQL con las funciones has_table_privilege y has_column_privilege, por lo que muestra los permisos que quedaron aplicados en la base. S = SELECT, I = INSERT, U = UPDATE y D = DELETE. U(cantidad) es UPDATE solo de la columna cantidad, y S(sin costos) es SELECT de todas las columnas de producto menos costo_unitario."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Matriz de permisos RBAC sobre tablas y vistas",
+      "encabezados": [
+        "Objeto",
+        "db_admin",
+        "inventory_manager",
+        "auditor",
+        "operador_almacen"
+      ],
+      "anchos_cm": [
+        4.4,
+        2.6,
+        3.6,
+        2.2,
+        3.8
+      ],
+      "columnas_centradas": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "fuente": "elaboración propia a partir del catálogo de PostgreSQL",
+      "filas": [
+        [
+          "almacen",
+          "S, I, U, D",
+          "S",
+          "S",
+          "S"
+        ],
+        [
+          "bitacora_reporte",
+          "S, I, U, D",
+          "—",
+          "S",
+          "—"
+        ],
+        [
+          "categoria",
+          "S, I, U, D",
+          "S",
+          "S",
+          "S"
+        ],
+        [
+          "inventario",
+          "S, I, U, D",
+          "S, I, U",
+          "S",
+          "S, U(cantidad)"
+        ],
+        [
+          "movimiento_inventario",
+          "S, I, U, D",
+          "S, I",
+          "S",
+          "S, I"
+        ],
+        [
+          "orden_compra",
+          "S, I, U, D",
+          "S",
+          "S",
+          "—"
+        ],
+        [
+          "orden_compra_detalle",
+          "S, I, U, D",
+          "S",
+          "S",
+          "—"
+        ],
+        [
+          "producto",
+          "S, I, U, D",
+          "S, I, U",
+          "S",
+          "S(sin costos)"
+        ],
+        [
+          "proveedor",
+          "S, I, U, D",
+          "S",
+          "S",
+          "—"
+        ],
+        [
+          "subcategoria",
+          "S, I, U, D",
+          "S",
+          "S",
+          "S"
+        ],
+        [
+          "transferencia",
+          "S, I, U, D",
+          "S, I",
+          "S",
+          "—"
+        ],
+        [
+          "usuario_almacen",
+          "S, I, U, D",
+          "S",
+          "—",
+          "S"
+        ],
+        [
+          "venta",
+          "S, I, U, D",
+          "S, I",
+          "S",
+          "S, I"
+        ],
+        [
+          "venta_detalle",
+          "S, I, U, D",
+          "S, I",
+          "S",
+          "S, I"
+        ],
+        [
+          "v_inventario_valorizado (vista)",
+          "S, I, U, D",
+          "S",
+          "S",
+          "—"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "Fuera de db_admin, nadie puede borrar. Las ventas, las transferencias y los movimientos son historia, y un error se corrige registrando un movimiento nuevo. inventory_manager lee, inserta y actualiza productos y existencias, como pide el enunciado, y solo consulta las órdenes de compra que usa el Reporte 1. El cajero solo puede cambiar la columna cantidad del inventario y no ve costos ni proveedores. La vista v_inventario_valorizado se creó con security_invoker = true para que respete el RLS de quien la consulta."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Permisos sobre procedimientos almacenados"
+    },
+    {
+      "tipo": "p",
+      "texto": "Los permisos de ejecución siguen las secciones de seguridad de cada reporte y rutina del enunciado. La Tabla 7 también se obtuvo del catálogo, y en ella se ve que ninguna rutina se puede ejecutar desde PUBLIC."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Permisos de ejecución sobre reportes y rutinas",
+      "encabezados": [
+        "Rutina",
+        "db_admin",
+        "inventory_​manager",
+        "auditor",
+        "operador_​almacen"
+      ],
+      "anchos_cm": [
+        6.8,
+        2.2,
+        2.6,
+        2.0,
+        3.0
+      ],
+      "columnas_centradas": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "fuente": "elaboración propia a partir del catálogo de PostgreSQL",
+      "filas": [
+        [
+          "sp_reporte_valoracion_reabastecimiento",
+          "Sí",
+          "Sí",
+          "No",
+          "No"
+        ],
+        [
+          "sp_reporte_rotacion_inventario",
+          "Sí",
+          "Sí",
+          "Sí",
+          "No"
+        ],
+        [
+          "sp_procesar_venta (Rutina 1)",
+          "Sí",
+          "Sí",
+          "No",
+          "Sí"
+        ],
+        [
+          "sp_transferir_inventario (Rutina 2)",
+          "Sí",
+          "Sí",
+          "No",
+          "No"
+        ],
+        [
+          "fn_registrar_reporte (bitácora)",
+          "Sí",
+          "Sí",
+          "Sí",
+          "No"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "fn_registrar_reporte es una función SECURITY DEFINER que solo inserta una fila en la bitácora de reportes. Con ella el auditor deja registro de los reportes que ejecuta sin tener permiso de INSERT sobre ninguna tabla."
+    },
+    {
+      "tipo": "p",
+      "texto": "Las pruebas del script confirman la matriz. El gestor de inventario recibe permission denied to create role al intentar crear un usuario (prueba 2), el cajero no puede ejecutar el reporte de valoración (prueba 10) y el auditor no puede insertar productos ni ejecutar las rutinas de venta y transferencia (pruebas 11 y 15)."
+    },
+    {
+      "tipo": "h1",
+      "texto": "Arquitectura y pruebas de RLS"
+    },
+    {
+      "tipo": "h2",
+      "texto": "Arquitectura"
+    },
+    {
+      "tipo": "p",
+      "texto": "El filtro se basa en el usuario de la sesión (current_user) y en la tabla usuario_almacen, que asigna a cada usuario sus almacenes. usr_gestor_central y usr_gestor_norte tienen un almacén cada uno, usr_gestor_regional tiene los dos y usr_cajero_norte tiene la Bodega Norte. Cada tabla operativa tiene el RLS activado con ENABLE y FORCE ROW LEVEL SECURITY, y una política con esta condición: almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)."
+    },
+    {
+      "tipo": "p",
+      "texto": "PostgreSQL agrega esa condición por su cuenta a cada consulta, de modo que la aplicación ejecuta el mismo SELECT * FROM inventario y recibe solo las filas de sus almacenes (PostgreSQL Global Development Group, s.f.-d). El enunciado menciona CREATE SECURITY POLICY, que es la sintaxis de SQL Server; en PostgreSQL lo equivalente es CREATE POLICY. La Tabla 8 resume qué filas ve cada rol."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Filas visibles para cada rol",
+      "encabezados": [
+        "Rol",
+        "Filas que ve",
+        "Mecanismo"
+      ],
+      "anchos_cm": [
+        3.8,
+        4.6,
+        8.2
+      ],
+      "filas": [
+        [
+          "db_admin",
+          "Todas",
+          "Atributo BYPASSRLS, que es el bypass autorizado que menciona la prueba 1"
+        ],
+        [
+          "auditor",
+          "Todas, solo lectura",
+          "Política FOR SELECT con USING (true); el RBAC no le da permisos de escritura"
+        ],
+        [
+          "inventory_manager",
+          "Las de sus almacenes",
+          "Política por sucursal"
+        ],
+        [
+          "operador_almacen",
+          "Las de sus almacenes",
+          "Política por sucursal"
+        ]
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Políticas por tabla"
+    },
+    {
+      "tipo": "p",
+      "texto": "USING decide qué filas existen para el usuario al leer, actualizar o borrar. WITH CHECK decide qué filas puede insertar o dejar después de un UPDATE. En ventas, movimientos y transferencias, el WITH CHECK también exige usuario = current_user, para que nadie registre operaciones a nombre de otra persona. La Tabla 9 muestra la política de cada tabla. Los catálogos (producto, categoría, proveedor y almacén) no tienen RLS porque son los mismos para toda la empresa."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Políticas de RLS por tabla",
+      "encabezados": [
+        "Tabla",
+        "Condición de la política",
+        "Detalle"
+      ],
+      "anchos_cm": [
+        4.4,
+        6.4,
+        5.8
+      ],
+      "filas": [
+        [
+          "inventario",
+          "almacen_id entre los almacenes del usuario",
+          "USING y WITH CHECK"
+        ],
+        [
+          "movimiento_inventario, venta",
+          "almacen_id entre los almacenes del usuario",
+          "WITH CHECK exige además usuario = current_user"
+        ],
+        [
+          "orden_compra",
+          "almacen_id entre los almacenes del usuario",
+          "Solo para inventory_manager"
+        ],
+        [
+          "venta_detalle, orden_compra_detalle",
+          "Que su cabecera sea visible (EXISTS)",
+          "La cabecera pasa a su vez por su propio RLS"
+        ],
+        [
+          "transferencia",
+          "Ver: origen o destino propio. Registrar: origen y destino propios",
+          "Dos políticas separadas, FOR SELECT y FOR INSERT"
+        ],
+        [
+          "usuario_almacen",
+          "usuario = current_user",
+          "Cada usuario ve solo su asignación"
+        ]
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Transferencias entre sucursales"
+    },
+    {
+      "tipo": "p",
+      "texto": "El enunciado advierte que una transferencia involucra dos almacenes y que el RLS puede generar un conflicto si el usuario solo tiene permiso sobre uno. Por eso transferencia tiene dos políticas: el usuario ve las transferencias que salen de sus almacenes o llegan a ellos, pero para registrar una necesita tener asignados el origen y el destino. Cuando el gestor de la Bodega Norte intentó enviar mercadería al Almacén Central, el motor rechazó el registro con new row violates row-level security policy for table \"transferencia\" y la rutina revirtió la operación, aunque el origen tenía stock suficiente. El gestor regional, que tiene los dos almacenes, sí pudo hacerla."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Prueba de funcionamiento"
+    },
+    {
+      "tipo": "p",
+      "texto": "Ejecutamos la misma consulta, SELECT almacen, count(*), sum(valor_total_stock) FROM v_inventario_valorizado GROUP BY almacen, con cuatro usuarios distintos. Como muestra la Tabla 10, cada uno obtiene un subconjunto diferente sin que la consulta cambie."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Resultado de la misma consulta según el usuario",
+      "encabezados": [
+        "Usuario",
+        "Almacén Central",
+        "Bodega Norte"
+      ],
+      "anchos_cm": [
+        5.0,
+        5.8,
+        5.8
+      ],
+      "columnas_centradas": [
+        1,
+        2
+      ],
+      "filas": [
+        [
+          "db_admin",
+          "5 productos, 4 140.00",
+          "2 productos, 316.50"
+        ],
+        [
+          "auditor",
+          "5 productos, 4 140.00",
+          "2 productos, 316.50"
+        ],
+        [
+          "usr_gestor_central",
+          "5 productos, 4 140.00",
+          "No aparece"
+        ],
+        [
+          "usr_gestor_norte",
+          "No aparece",
+          "2 productos, 316.50"
+        ]
+      ]
+    },
+    {
+      "tipo": "salto"
+    },
+    {
+      "tipo": "p",
+      "texto": "La Tabla 11 resume los intentos del gestor de la Bodega Norte sobre el Almacén Central. Las lecturas y las actualizaciones devuelven cero filas sin error, porque para él esas filas no existen, y las inserciones se rechazan. Las pruebas 7 y 8 del script reproducen este comportamiento con la tabla inventario."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Intentos del gestor de la Bodega Norte sobre el Almacén Central",
+      "encabezados": [
+        "Acción",
+        "Resultado"
+      ],
+      "anchos_cm": [
+        7.6,
+        9.0
+      ],
+      "filas": [
+        [
+          "SELECT * FROM inventario WHERE almacen_id = 1",
+          "0 filas"
+        ],
+        [
+          "UPDATE inventario SET cantidad = 999 WHERE almacen_id = 1",
+          "UPDATE 0; las existencias del Almacén Central no cambian"
+        ],
+        [
+          "INSERT de un movimiento en el almacén 1",
+          "new row violates row-level security policy for table \"movimiento_inventario\""
+        ],
+        [
+          "INSERT de una transferencia de la Bodega Norte al Almacén Central",
+          "new row violates row-level security policy for table \"transferencia\""
+        ],
+        [
+          "INSERT de un movimiento de su bodega firmado como usr_gestor_central",
+          "new row violates row-level security policy for table \"movimiento_inventario\""
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "El RLS también se aplica dentro de los reportes y las rutinas, porque se ejecutan con los permisos de quien los llama (SECURITY INVOKER). En el Reporte 1, el gestor de la Bodega Norte obtiene solo las filas de su bodega aunque pase NULL como almacén. Si intenta vender desde el Almacén Central, la rutina responde que el producto no está registrado en ese almacén o que no tiene acceso a él."
+    },
+    {
+      "tipo": "h1",
+      "texto": "Plan de recuperación y respaldos"
+    },
+    {
+      "tipo": "p",
+      "texto": "La propuesta busca un RPO de 15 minutos y un RTO de 2 horas sin pasar el umbral de 1 TB del servidor de respaldos. Los cálculos se hicieron con un script de Python a partir de los datos del enunciado, y las opciones de PostgreSQL se revisaron en su documentación oficial (PostgreSQL Global Development Group, s.f.-a, s.f.-c)."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Supuestos"
+    },
+    {
+      "tipo": "p",
+      "texto": "El enunciado no da algunos datos que hacen falta para calcular, así que fijamos los supuestos de la Tabla 12."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Supuestos del plan de respaldos",
+      "encabezados": [
+        "Supuesto",
+        "Valor"
+      ],
+      "anchos_cm": [
+        6.0,
+        10.6
+      ],
+      "filas": [
+        [
+          "Horario de operación (16 horas diarias)",
+          "De 6:00 a 22:00; la ventana de mantenimiento va de 22:00 a 6:00 (8 horas)"
+        ],
+        [
+          "Ubicación del servidor de base de datos",
+          "Sede central (Cartago), junto al servidor de respaldos"
+        ],
+        [
+          "Copia fuera de sitio",
+          "Un disco o NAS de al menos 1 TB en la Bodega Norte (San José)"
+        ],
+        [
+          "Velocidad de disco al restaurar",
+          "100 MB/s sostenidos"
+        ],
+        [
+          "Temporada alta",
+          "3.5 veces el volumen normal (Tabla 1)"
+        ],
+        [
+          "Tamaño de un respaldo completo",
+          "1.6 GB (1.2 GB de tablas y 0.4 GB de índices) más 4 GB por mes, sin compresión"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "También encontramos una diferencia en los datos: entre 15 000 y 20 000 transacciones de 2 a 5 KB generan de 30 a 100 MB de WAL al día, pero el enunciado declara de 100 a 150 MB. Usamos el valor declarado porque es el mayor."
+    },
+    {
+      "tipo": "h2",
+      "texto": "Cálculos de capacidad y tiempos"
+    },
+    {
+      "tipo": "p",
+      "texto": "En temporada alta el WAL real llega a 525 MB por día, unos 33 MB por hora de operación, así que un segmento de 16 MB tarda unos 29 minutos en llenarse. Si el segmento se archivara solo al llenarse, el RPO de 15 minutos no se cumpliría. Por eso proponemos archive_timeout = 5 min, que cierra y archiva el segmento cada 5 minutos aunque no esté lleno. El costo es que cada segmento se archiva con sus 16 MB: en el peor caso son 288 segmentos diarios, 4.61 GB por día y 64.5 GB en 14 días."
+    },
+    {
+      "tipo": "p",
+      "texto": "La Tabla 13 muestra la ocupación del disco de respaldos con la retención propuesta, en el peor caso y sin compresión. Los incrementales salen del dato del enunciado, según el cual 14 días de incrementales ocupan 1.5 veces un respaldo completo, multiplicado por 3.5 para la temporada alta."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Ocupación del servidor de respaldos (GB) en el peor caso",
+      "encabezados": [
+        "Mes",
+        "Completo",
+        "3 semanales",
+        "6 mensuales",
+        "Incrementales (14 días)",
+        "WAL (14 días)",
+        "Total",
+        "% de 1 TB"
+      ],
+      "anchos_cm": [
+        1.3,
+        2.1,
+        2.2,
+        2.2,
+        2.8,
+        1.9,
+        1.8,
+        2.3
+      ],
+      "columnas_centradas": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "fuente": "elaboración propia a partir de los cálculos del plan",
+      "filas": [
+        [
+          "0",
+          "1.6",
+          "4.8",
+          "1.6",
+          "8.4",
+          "64.5",
+          "79.3",
+          "7.9 %"
+        ],
+        [
+          "6",
+          "25.6",
+          "76.8",
+          "93.6",
+          "134.4",
+          "64.5",
+          "369.3",
+          "36.9 %"
+        ],
+        [
+          "12",
+          "49.6",
+          "148.8",
+          "237.6",
+          "260.4",
+          "64.5",
+          "711.3",
+          "71.1 %"
+        ],
+        [
+          "18",
+          "73.6",
+          "220.8",
+          "381.6",
+          "386.4",
+          "64.5",
+          "1 053.3",
+          "105.3 %"
+        ]
+      ]
+    },
+    {
+      "tipo": "p",
+      "texto": "Ninguna retención fija aguanta indefinidamente, porque cada respaldo completo crece 4 GB al mes. Sin compresión, el disco llega al 80 % en el mes 14 y se llena en el mes 18; con una compresión de 1.74:1 se mantiene bajo el 80 % hasta el mes 24. Por eso el plan incluye alertas, purga automática y compresión zstd."
+    },
+    {
+      "tipo": "p",
+      "texto": "Para el RTO calculamos el peor día, un sábado, cuando hay que combinar el respaldo completo del domingo con seis incrementales y reproducir hasta un día de WAL. Con el disco a 100 MB/s, la lectura y escritura toma unos 36 minutos en el mes 12 y unos 70 minutos en el mes 24, dentro de las 2 horas. Copiar un respaldo completo en la ventana nocturna de 8 horas requiere 13.8 Mbps en el mes 12 y 27.1 Mbps en el mes 24, mientras que el WAL continuo necesita unos 427 kbps de promedio."
+    },
+    {
+      "tipo": "salto"
+    },
+    {
+      "tipo": "h2",
+      "texto": "Cuadro de la propuesta"
+    },
+    {
+      "tipo": "p",
+      "texto": "Las Tablas 14 y 15 forman el cuadro solicitado. Lo dividimos en dos partes para que sus siete columnas se puedan leer en una página vertical."
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Cuadro de recuperación y respaldos (parte 1)",
+      "encabezados": [
+        "Componente técnico",
+        "Justificación operativa de la variable",
+        "Frecuencia sugerida / configuración teórica",
+        "Ventana de ejecución (horario)"
+      ],
+      "anchos_cm": [
+        2.8,
+        3.8,
+        6.0,
+        4.0
+      ],
+      "filas": [
+        [
+          "Política de respaldos completos (Full)",
+          "Establece el punto base de restauración física de catálogos e información histórica.",
+          "Semanal, con pg_basebackup -Ft --compress=server-zstd --max-rate=<límite> y -X stream, que incluye el WAL necesario para que el respaldo sea consistente. El primer completo después del cierre de mes se conserva como respaldo mensual.",
+          "Domingo de 00:00 a 6:00, después del pico del sábado en la mañana y fuera de los días hábiles de cierre de mes."
+        ],
+        [
+          "Política de respaldos incrementales",
+          "Captura las modificaciones diarias optimizando el espacio de almacenamiento.",
+          "Diario, con pg_basebackup --incremental=<manifiesto del respaldo anterior> y summarize_wal = on, requisito de los respaldos incrementales que PostgreSQL trae desde la versión 17. Para restaurar, pg_combinebackup arma un respaldo completo sintético.",
+          "Lunes a sábado a las 23:00, después del cierre de operaciones (22:00)."
+        ],
+        [
+          "Bitácoras de transacción (WAL)",
+          "Permite aplicar el protocolo de Recuperación Puntual (PITR) garantizando atomicidad ACID.",
+          "Continuo: wal_level = replica, archive_mode = on, archive_command hacia el servidor de respaldos, con compresión, y archive_timeout = 300 (5 minutos). Se mantienen fsync = on y synchronous_commit = on, sus valores por defecto.",
+          "Las 24 horas, todos los días. El volumen promedio es de unos 427 kbps, así que no compite con la operación."
+        ],
+        [
+          "Ubicación y retención",
+          "Previene la pérdida total de los respaldos ante fallos físicos del servidor principal.",
+          "Tres copias sin nube: el servidor principal, el servidor de respaldos de la sede central (1 TB, con RAID) y una copia fuera de sitio en la Bodega Norte, que recibe el WAL de forma continua y los respaldos cada noche con límite de ancho de banda. Alerta al 80 % del disco (800 GB) y purga automática de lo vencido.",
+          "Envío de respaldos de 22:00 a 6:00; el WAL, continuo. Prueba de restauración mensual en la Bodega Norte, el primer domingo después del cierre."
+        ]
+      ]
+    },
+    {
+      "tipo": "tabla",
+      "titulo": "Cuadro de recuperación y respaldos (parte 2)",
+      "encabezados": [
+        "Componente técnico",
+        "Retención",
+        "Vinculación con la matriz de riesgos (RPO / RTO)",
+        "Justificación de la configuración y restricciones que respeta"
+      ],
+      "anchos_cm": [
+        2.6,
+        3.6,
+        4.0,
+        6.4
+      ],
+      "filas": [
+        [
+          "Política de respaldos completos (Full)",
+          "3 semanales (21 días) y 6 mensuales en la sede central.",
+          "Mitiga R-01: es la base de cualquier restauración después de una corrupción física. Los mensuales también apoyan R-03, porque permiten revisar un estado pasado.",
+          "En el mes 12 los semanales ocupan 148.8 GB y los mensuales 237.6 GB. --max-rate limita el uso del canal de subida y server-zstd comprime antes de transmitir. Un completo de 49.6 GB cabe en la ventana nocturna con 13.8 Mbps, sin tocar las 16 horas de operación."
+        ],
+        [
+          "Política de respaldos incrementales",
+          "14 días.",
+          "Mitiga R-05: la cadena nunca pasa de seis incrementales, lo que acorta la restauración y protege el RTO de 2 horas.",
+          "Ocupan 1.5 veces un completo cada 14 días; en temporada alta son 260.4 GB en el mes 12. La restauración del peor día toma unos 36 minutos de lectura y escritura. Cada incremental copia solo los bloques que cambiaron, por lo que se transfiere mucho menos que con un completo."
+        ],
+        [
+          "Bitácoras de transacción (WAL)",
+          "14 días, que es la ventana para recuperar la base a cualquier minuto (PITR).",
+          "Mitiga R-02: el WAL sale del servidor cada 5 minutos como máximo, por debajo del RPO de 15. También apoya R-03, porque con recovery_target_time se puede volver al minuto anterior a un error humano.",
+          "En temporada alta un segmento tarda unos 29 minutos en llenarse; sin archive_timeout no se cumpliría el RPO. El costo es de 4.61 GB diarios. Si un apagón deja el disco intacto, la recuperación de PostgreSQL conserva las transacciones confirmadas. Una transferencia se confirma en un solo COMMIT, así que un PITR la recupera completa o no la recupera."
+        ],
+        [
+          "Ubicación y retención",
+          "En la Bodega Norte, lo necesario para recuperar 14 días: 3 completos, los incrementales y el WAL (473.7 GB en el mes 12). Los mensuales quedan solo en la sede central.",
+          "Mitiga R-04: si se pierde el servidor de respaldos o toda la sede central, queda otra copia en otra ciudad. La prueba mensual de restauración también ataca R-05.",
+          "El negocio prohíbe la nube, así que la copia externa va a la otra sede de la empresa. Si se pierde la sede central, se restaura en la Bodega Norte con la copia local, sin pasar 50 GB por el canal limitado. Las alertas y la purga respetan el umbral de 1 TB; antes del mes 14 hay que activar la compresión o ampliar el disco."
+        ]
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Relación con las demás restricciones"
+    },
+    {
+      "tipo": "vinetas",
+      "items": [
+        "En los picos de venta (12:00 a 14:00, 17:00 a 19:00 y los sábados en la mañana) no corre ningún respaldo pesado; de día solo se archiva el WAL, que mueve muy poco volumen.",
+        "Durante los cuatro días hábiles de cierre de mes, cuando gerencia y auditoría ejecutan los reportes masivos, los completos van el domingo y los incrementales de noche. El respaldo mensual se toma después de esos días, con el mes ya cerrado.",
+        "Para los apagones de la época lluviosa, fsync y synchronous_commit evitan que se corrompan las transacciones confirmadas. Recomendamos una UPS en el servidor principal y en el de respaldos para que el archivado del WAL no se interrumpa.",
+        "La mercadería en tránsito no se modela: la base registra la transferencia completa en el COMMIT, aunque el camión todavía vaya por la autopista. Un estado «en tránsito» sería un cambio al esquema que el enunciado no pide."
+      ]
+    },
+    {
+      "tipo": "h2",
+      "texto": "Procedimiento de recuperación"
+    },
+    {
+      "tipo": "numerada",
+      "items": [
+        "Se toman el último respaldo completo y sus incrementales, en la sede central o en la Bodega Norte, según el tipo de desastre.",
+        "pg_combinebackup arma un respaldo completo sintético en el directorio de destino.",
+        "Se configuran restore_command, para leer el WAL archivado, y recovery_target_time si se quiere volver a un minuto específico.",
+        "Se arranca PostgreSQL, que reproduce el WAL hasta el punto indicado y queda listo para operar."
+      ]
+    }
+  ],
+  "referencias": [
+    "Anthropic. (2026). *Claude* (versión Opus 5.5) [Modelo de lenguaje grande]. https://claude.ai/",
+    "Escuela de Administración de Tecnologías de Información. (2026). *Proyecto: Auditoría diagnóstica y análisis de deficiencias en el sistema de gestión de inventarios* [Documento del curso Bases de Datos]. Instituto Tecnológico de Costa Rica.",
+    "PostgreSQL Global Development Group. (s.f.-a). *Continuous archiving and point-in-time recovery (PITR)*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/continuous-archiving.html",
+    "PostgreSQL Global Development Group. (s.f.-c). *pg_basebackup*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/app-pgbasebackup.html",
+    "PostgreSQL Global Development Group. (s.f.-d). *Row security policies*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/ddl-rowsecurity.html",
+    "PostgreSQL Global Development Group. (s.f.-b). *CREATE ROLE*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/sql-createrole.html"
+  ]
+}
