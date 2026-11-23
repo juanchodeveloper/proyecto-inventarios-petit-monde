@@ -2,11 +2,11 @@
 -- Proyecto III - Inventarios de Petit Monde
 -- 07. Pruebas funcionales 1 a 15
 -- =====================================================================
--- Se ejecuta con psql, conectado como postgres, sobre la base recién
--- cargada con los scripts 01 a 06. Cada prueba cambia al rol que le
--- corresponde con SET ROLE e imprime su número con RAISE NOTICE antes de
--- la llamada. El NOTICE muestra también current_user, para que se vea
--- con qué usuario corre cada prueba.
+-- Se ejecuta conectado como postgres, sobre la base recién cargada con
+-- los scripts 01 a 06. Cada prueba cambia al rol que le corresponde con
+-- SET ROLE e imprime su número con RAISE NOTICE antes de la llamada. El
+-- NOTICE muestra también current_user, para que se vea con qué usuario
+-- corre cada prueba.
 --
 -- Usuarios de prueba (creados en 03_rbac.sql):
 --   db_admin            rol de administración
@@ -15,8 +15,11 @@
 --   usr_cajero_norte    miembro de operador_almacen (prueba 10)
 --   auditor             rol de auditoría
 --
--- Las pruebas 2, 3, 6, 10, 11, 14 y 15 deben terminar en ERROR: ese es
--- el resultado esperado. psql muestra el error y sigue con la próxima.
+-- En las pruebas 2, 3, 6, 10, 11, 14 y 15 el resultado esperado es un
+-- error. La instrucción que debe fallar va dentro de un bloque DO con
+-- EXCEPTION, que imprime el mensaje del motor como "ERROR obtenido: ...".
+-- Así el script no se detiene en el primer error esperado y llega hasta
+-- la prueba 15, tanto en psql como en pgAdmin.
 -- =====================================================================
 
 SET search_path TO inventario;
@@ -65,8 +68,19 @@ RESET ROLE;
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 2 (%): el gestor de inventario intenta crear un usuario y modificar el esquema', current_user; END $$;
 
-CREATE ROLE usr_intruso LOGIN;                       -- ERROR esperado
-ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- ERROR esperado
+DO $$
+BEGIN
+    CREATE ROLE usr_intruso LOGIN;                           -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
+
+DO $$
+BEGIN
+    ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -83,7 +97,14 @@ WHERE i.almacen_id = 1 AND p.sku IN ('ELE-101', 'ELE-105', 'OFF-201')
 ORDER BY p.sku;
 
 BEGIN;
-CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50]);  -- ERROR esperado
+DO $$
+DECLARE
+    v_venta_id INT;   -- recibe el parámetro de salida del procedimiento
+BEGIN
+    CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50], v_venta_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 ROLLBACK;
 
 -- existencias después: no cambió nada y no quedó ninguna venta
@@ -137,7 +158,14 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 6 (%): intento de transferir 5000 unidades de E
 
 BEGIN;
 -- Intento de traslado con sobrecupo
-CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000);  -- ERROR esperado
+DO $$
+DECLARE
+    v_transferencia_id INT;
+BEGIN
+    CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000, v_transferencia_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 ROLLBACK;
 
 -- los dos almacenes quedan igual que después de la prueba 5
@@ -205,7 +233,12 @@ RESET ROLE;
 SET ROLE usr_cajero_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 10 (%): un rol operativo sin permisos analíticos intenta ejecutar el reporte de valoración', current_user; END $$;
 
-SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- ERROR esperado
+DO $$
+BEGIN
+    PERFORM * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 
@@ -219,8 +252,13 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 11 (%): el auditor intenta insertar un producto', current_user; END $$;
 
-INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
-VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- ERROR esperado
+DO $$
+BEGIN
+    INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
+    VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -260,7 +298,18 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 14 (%): reporte de rotación con la fecha de inicio posterior a la fecha fin', current_user; END $$;
 
-SELECT * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- ERROR esperado
+-- Se imprime también la primera línea del CONTEXT, donde PostgreSQL
+-- indica la función y la línea del RAISE.
+DO $$
+DECLARE
+    v_contexto TEXT;
+BEGIN
+    PERFORM * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_contexto = PG_EXCEPTION_CONTEXT;
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    RAISE NOTICE 'CONTEXT: %', split_part(v_contexto, E'\n', 1);
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -270,6 +319,21 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 15 (%): el auditor intenta procesar una venta y una transferencia', current_user; END $$;
 
-CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1]);  -- ERROR esperado
-CALL sp_transferir_inventario(1, 2, 'ELE-101', 1);      -- ERROR esperado
+DO $$
+DECLARE
+    v_venta_id INT;
+BEGIN
+    CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1], v_venta_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
+
+DO $$
+DECLARE
+    v_transferencia_id INT;
+BEGIN
+    CALL sp_transferir_inventario(1, 2, 'ELE-101', 1, v_transferencia_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;

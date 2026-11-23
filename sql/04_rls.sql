@@ -37,6 +37,28 @@ CREATE POLICY pol_usuario_almacen_propio ON usuario_almacen
     USING (usuario = current_user);
 
 -- ---------------------------------------------------------------------
+-- Función de seguridad (predicado de las políticas)
+-- ---------------------------------------------------------------------
+-- Devuelve TRUE si el almacén está asignado al usuario de la sesión.
+-- Todas las políticas por sucursal la usan, así la regla vive en un solo
+-- lugar. Es SECURITY INVOKER (por defecto) para que current_user sea el
+-- usuario que consulta y no el dueño de la función.
+CREATE FUNCTION fn_almacen_autorizado(p_almacen_id INT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SET search_path = inventario, pg_temp
+AS $$
+    SELECT EXISTS (SELECT 1
+                   FROM usuario_almacen ua
+                   WHERE ua.usuario = current_user
+                     AND ua.almacen_id = p_almacen_id);
+$$;
+ALTER FUNCTION fn_almacen_autorizado(INT) OWNER TO db_admin;
+REVOKE ALL ON FUNCTION fn_almacen_autorizado(INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fn_almacen_autorizado(INT) TO inventory_manager, operador_almacen;
+
+-- ---------------------------------------------------------------------
 -- Activar RLS en las tablas operativas
 -- ---------------------------------------------------------------------
 -- FORCE hace que el RLS aplique incluso al dueño de la tabla; db_admin
@@ -61,7 +83,7 @@ ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 -- Políticas por sucursal
 -- ---------------------------------------------------------------------
 -- La condición es la misma en todas: el almacén de la fila tiene que
--- estar entre los almacenes asignados al usuario de la sesión.
+-- estar asignado al usuario de la sesión (fn_almacen_autorizado).
 -- USING filtra lo que se puede leer, actualizar o borrar; WITH CHECK
 -- impide insertar o dejar una fila en un almacén ajeno. En ventas,
 -- movimientos y transferencias, WITH CHECK también exige que la columna
@@ -69,25 +91,23 @@ ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY pol_inventario_sucursal ON inventario
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id));
 
 CREATE POLICY pol_movimiento_sucursal ON movimiento_inventario
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-                AND usuario = current_user);
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
 
 CREATE POLICY pol_venta_sucursal ON venta
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-                AND usuario = current_user);
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
 
 CREATE POLICY pol_orden_compra_sucursal ON orden_compra
     FOR ALL TO inventory_manager
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id));
 
 -- Los detalles no tienen almacén propio: se ven si su cabecera se ve
 -- (la consulta a la cabecera ya pasa por el RLS de esa tabla).
@@ -105,13 +125,13 @@ CREATE POLICY pol_ocd_sucursal ON orden_compra_detalle
 -- el origen o el destino, pero para registrarla necesita los dos.
 CREATE POLICY pol_transferencia_ver ON transferencia
     FOR SELECT TO inventory_manager
-    USING (almacen_origen_id  IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-        OR almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING (fn_almacen_autorizado(almacen_origen_id)
+        OR fn_almacen_autorizado(almacen_destino_id));
 
 CREATE POLICY pol_transferencia_registrar ON transferencia
     FOR INSERT TO inventory_manager
-    WITH CHECK (almacen_origen_id  IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-            AND almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+    WITH CHECK (fn_almacen_autorizado(almacen_origen_id)
+            AND fn_almacen_autorizado(almacen_destino_id)
             AND usuario = current_user);
 
 -- ---------------------------------------------------------------------

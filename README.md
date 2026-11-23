@@ -15,8 +15,10 @@ Motor: PostgreSQL 18.
 | 4. Reportes | Lista ([reportes y resultados](docs/05_reportes.md)) |
 | 5. Transacciones y pruebas | Lista ([rutinas transaccionales](docs/06_transacciones.md) y [pruebas 1 a 15](docs/07_pruebas.md)) |
 | 6. Respaldos y recuperación | Lista ([cuadro y cálculos](docs/08_respaldos.md)) |
-| Informe | Borrador ([PDF](informe/Proyecto%20III%20-%20Petit%20Monde.pdf); falta el código del curso) |
-| Revisión y entrega | Pendiente |
+| 7. Script único e informe | Lista ([script](entrega/Proyecto_III_Petit_Monde.sql) e [informe](informe/Proyecto%20III%20-%20Petit%20Monde.pdf)) |
+| 8. Revisión: cumplimiento y funcionamiento | Lista ([pruebas en psql y pgAdmin](docs/07_pruebas.md)) |
+| 9. Revisión: detalles y estética | Pendiente |
+| 10. Entrega final | Pendiente |
 
 ## Configuración local (una sola vez)
 

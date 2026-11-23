@@ -100,19 +100,22 @@ JOIN producto pr ON pr.sku = d.sku;
 --   1. entrada inicial el 20/12/2025,
 --   2. ventas unitarias repartidas en el primer trimestre de 2026
 --      (ELE-101: 45, ELE-102: 28, ELE-105: 3, como en el Reporte 2),
---   3. la última entrada del anexo, con su fecha y cantidad,
---   4. ventas unitarias después de esa entrada hasta el 15/11/2026.
--- Cuadre: inicial - ventas T1 + última entrada - ventas posteriores
---         = cantidad actual del anexo.
-WITH plan (sku, almacen, inicial, ventas_t1, fecha_ultima, cant_ultima, ventas_post) AS (
+--   3. en ELE-101 y ELE-102, un reabastecimiento el 1/3/2026,
+--   4. la última entrada del anexo, con su fecha y cantidad,
+--   5. ventas unitarias después de esa entrada hasta el 15/11/2026.
+-- Las cantidades del primer trimestre se eligieron para que el stock
+-- promedio del Reporte 2 dé 18.0, 12.0 y 35.0, como la salida esperada.
+-- Cuadre: inicial - ventas T1 + reabastecimiento + última entrada
+--         - ventas posteriores = cantidad actual del anexo.
+WITH plan (sku, almacen, inicial, ventas_t1, reabast_t1, fecha_ultima, cant_ultima, ventas_post) AS (
     VALUES
-    ('ELE-101', 'Almacén Central', 55, 45, DATE '2026-10-15', 10,  5),
-    ('ELE-102', 'Almacén Central', 30, 28, DATE '2026-09-20', 20, 18),
-    ('ELE-105', 'Almacén Central', 23,  3, DATE '2026-06-10', 20,  5),
-    ('OFF-201', 'Almacén Central', 11,  6, DATE '2026-10-01',  5,  2),
-    ('OFF-202', 'Almacén Central',  5,  4, DATE '2026-08-10',  2,  3),
-    ('ACC-301', 'Bodega Norte',    70, 60, DATE '2026-10-18', 50, 15),
-    ('ACC-302', 'Bodega Norte',    24, 20, DATE '2026-09-05', 30, 26)
+    ('ELE-101', 'Almacén Central', 31, 45, 30, DATE '2026-10-15', 10, 11),
+    ('ELE-102', 'Almacén Central', 25, 28,  5, DATE '2026-09-20', 20, 18),
+    ('ELE-105', 'Almacén Central', 37,  3,  0, DATE '2026-06-10', 20, 19),
+    ('OFF-201', 'Almacén Central', 11,  6,  0, DATE '2026-10-01',  5,  2),
+    ('OFF-202', 'Almacén Central',  5,  4,  0, DATE '2026-08-10',  2,  3),
+    ('ACC-301', 'Bodega Norte',    70, 60,  0, DATE '2026-10-18', 50, 15),
+    ('ACC-302', 'Bodega Norte',    24, 20,  0, DATE '2026-09-05', 30, 26)
 ),
 ids AS (
     SELECT pl.*, pr.producto_id, a.almacen_id
@@ -133,12 +136,18 @@ movs AS (
              + (g - 1) * (INTERVAL '89 days' / ventas_t1)
     FROM ids, generate_series(1, ventas_t1) AS g
     UNION ALL
-    -- 3. última entrada del anexo
+    -- 3. reabastecimiento del primer trimestre
+    SELECT producto_id, almacen_id, 'ENTRADA', reabast_t1,
+           TIMESTAMPTZ '2026-03-01 08:00'
+    FROM ids
+    WHERE reabast_t1 > 0
+    UNION ALL
+    -- 4. última entrada del anexo
     SELECT producto_id, almacen_id, 'ENTRADA', cant_ultima,
            fecha_ultima + TIME '08:00'
     FROM ids
     UNION ALL
-    -- 4. ventas posteriores a la última entrada
+    -- 5. ventas posteriores a la última entrada
     SELECT producto_id, almacen_id, 'SALIDA', 1,
            (fecha_ultima + 1 + TIME '11:00')
              + (g - 1) * ((DATE '2026-11-15' - fecha_ultima - 1) * INTERVAL '1 day' / ventas_post)

@@ -38,7 +38,7 @@ DO $$
 DECLARE
     r TEXT;
 BEGIN
-    FOREACH r IN ARRAY ARRAY['usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
+    FOREACH r IN ARRAY ARRAY['usr_prueba_admin', 'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
                              'usr_gestor_regional', 'usr_cajero_norte',
                              'operador_almacen', 'auditor', 'inventory_manager', 'db_admin']
     LOOP
@@ -80,7 +80,11 @@ GRANT inventory_manager, auditor, operador_almacen,
 -- ---------------------------------------------------------------------
 -- PostgreSQL deja que cualquiera (PUBLIC) se conecte a una base nueva y
 -- ejecute las funciones nuevas. Se quita todo eso.
-REVOKE ALL ON DATABASE petit_monde FROM PUBLIC;
+-- current_database() permite correr el script en una base con otro nombre.
+DO $$
+BEGIN
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
+END $$;
 REVOKE ALL ON SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL ROUTINES IN SCHEMA inventario FROM PUBLIC;
@@ -108,15 +112,22 @@ BEGIN
     END LOOP;
 END $$;
 
-GRANT CONNECT, TEMPORARY ON DATABASE petit_monde TO db_admin;
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO db_admin', current_database());
+END $$;
 
 -- ---------------------------------------------------------------------
 -- 5. Acceso a la base y al esquema para los demás roles
 -- ---------------------------------------------------------------------
 -- TEMPORARY permite crear tablas temporales, que usan los reportes.
 -- El operador no ejecuta reportes, por eso no lo recibe.
-GRANT CONNECT, TEMPORARY ON DATABASE petit_monde TO inventory_manager, auditor;
-GRANT CONNECT            ON DATABASE petit_monde TO operador_almacen;
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO inventory_manager, auditor',
+                   current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO operador_almacen', current_database());
+END $$;
 GRANT USAGE ON SCHEMA inventario TO inventory_manager, auditor, operador_almacen;
 
 -- ---------------------------------------------------------------------

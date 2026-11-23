@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Instituto Tecnológico de Costa Rica
 -- Escuela de Administración de Tecnologías de Información
--- Bases de Datos
+-- TI-3600 Bases de Datos
 -- Proyecto III: Auditoría diagnóstica y análisis de deficiencias en el
 -- sistema de gestión de inventarios (Petit Monde)
 --
@@ -11,13 +11,18 @@
 -- Motor:       PostgreSQL 18
 -- =====================================================================
 -- Cómo ejecutarlo:
---   1. Crear la base una sola vez:  CREATE DATABASE petit_monde;
---   2. Correr este archivo completo con psql, conectado como postgres:
---        psql -U postgres -d petit_monde -f Proyecto_III_Petit_Monde.sql
+--   1. Crear una base vacía, por ejemplo:  CREATE DATABASE petit_monde;
+--   2. Conectado a esa base como postgres (superusuario), ejecutar este
+--      archivo completo, de cualquiera de estas dos formas:
+--        - psql -U postgres -d petit_monde -f Proyecto_III_Petit_Monde.sql
+--        - pgAdmin: abrir el archivo en el Query Tool y ejecutar (F5).
 --
---   El script se puede correr varias veces: borra y vuelve a crear el
---   esquema y los roles. Las pruebas de la sección 7 incluyen errores
---   esperados; psql los muestra y continúa con la prueba siguiente.
+--   Las secciones 1 a 6 van dentro de una sola transacción: si algo
+--   fallara, no queda nada a medias. El script se puede correr varias
+--   veces, porque borra y vuelve a crear el esquema y los roles.
+--   Los mensajes de las pruebas salen como NOTICE (en pgAdmin, pestaña
+--   Messages). Para ver la tabla de resultado de una prueba en pgAdmin,
+--   se selecciona el bloque de esa prueba y se ejecuta solo.
 --
 -- Contenido:
 --   1. Esquema normalizado
@@ -29,11 +34,14 @@
 --   7. Pruebas funcionales 1 a 15
 -- =====================================================================
 
+BEGIN;
+
 
 -- =====================================================================
 -- Proyecto III - Inventarios de Petit Monde
 -- 01. Esquema normalizado (FNBC)
--- Motor: PostgreSQL 18. Se ejecuta conectado a la base petit_monde.
+-- Motor: PostgreSQL 18. Se ejecuta conectado a la base del proyecto
+-- (por ejemplo, petit_monde).
 -- =====================================================================
 -- Todas las tablas viven en el esquema "inventario" para poder dar y
 -- quitar permisos a nivel de esquema en la fase de RBAC.
@@ -336,19 +344,22 @@ JOIN producto pr ON pr.sku = d.sku;
 --   1. entrada inicial el 20/12/2025,
 --   2. ventas unitarias repartidas en el primer trimestre de 2026
 --      (ELE-101: 45, ELE-102: 28, ELE-105: 3, como en el Reporte 2),
---   3. la última entrada del anexo, con su fecha y cantidad,
---   4. ventas unitarias después de esa entrada hasta el 15/11/2026.
--- Cuadre: inicial - ventas T1 + última entrada - ventas posteriores
---         = cantidad actual del anexo.
-WITH plan (sku, almacen, inicial, ventas_t1, fecha_ultima, cant_ultima, ventas_post) AS (
+--   3. en ELE-101 y ELE-102, un reabastecimiento el 1/3/2026,
+--   4. la última entrada del anexo, con su fecha y cantidad,
+--   5. ventas unitarias después de esa entrada hasta el 15/11/2026.
+-- Las cantidades del primer trimestre se eligieron para que el stock
+-- promedio del Reporte 2 dé 18.0, 12.0 y 35.0, como la salida esperada.
+-- Cuadre: inicial - ventas T1 + reabastecimiento + última entrada
+--         - ventas posteriores = cantidad actual del anexo.
+WITH plan (sku, almacen, inicial, ventas_t1, reabast_t1, fecha_ultima, cant_ultima, ventas_post) AS (
     VALUES
-    ('ELE-101', 'Almacén Central', 55, 45, DATE '2026-10-15', 10,  5),
-    ('ELE-102', 'Almacén Central', 30, 28, DATE '2026-09-20', 20, 18),
-    ('ELE-105', 'Almacén Central', 23,  3, DATE '2026-06-10', 20,  5),
-    ('OFF-201', 'Almacén Central', 11,  6, DATE '2026-10-01',  5,  2),
-    ('OFF-202', 'Almacén Central',  5,  4, DATE '2026-08-10',  2,  3),
-    ('ACC-301', 'Bodega Norte',    70, 60, DATE '2026-10-18', 50, 15),
-    ('ACC-302', 'Bodega Norte',    24, 20, DATE '2026-09-05', 30, 26)
+    ('ELE-101', 'Almacén Central', 31, 45, 30, DATE '2026-10-15', 10, 11),
+    ('ELE-102', 'Almacén Central', 25, 28,  5, DATE '2026-09-20', 20, 18),
+    ('ELE-105', 'Almacén Central', 37,  3,  0, DATE '2026-06-10', 20, 19),
+    ('OFF-201', 'Almacén Central', 11,  6,  0, DATE '2026-10-01',  5,  2),
+    ('OFF-202', 'Almacén Central',  5,  4,  0, DATE '2026-08-10',  2,  3),
+    ('ACC-301', 'Bodega Norte',    70, 60,  0, DATE '2026-10-18', 50, 15),
+    ('ACC-302', 'Bodega Norte',    24, 20,  0, DATE '2026-09-05', 30, 26)
 ),
 ids AS (
     SELECT pl.*, pr.producto_id, a.almacen_id
@@ -369,12 +380,18 @@ movs AS (
              + (g - 1) * (INTERVAL '89 days' / ventas_t1)
     FROM ids, generate_series(1, ventas_t1) AS g
     UNION ALL
-    -- 3. última entrada del anexo
+    -- 3. reabastecimiento del primer trimestre
+    SELECT producto_id, almacen_id, 'ENTRADA', reabast_t1,
+           TIMESTAMPTZ '2026-03-01 08:00'
+    FROM ids
+    WHERE reabast_t1 > 0
+    UNION ALL
+    -- 4. última entrada del anexo
     SELECT producto_id, almacen_id, 'ENTRADA', cant_ultima,
            fecha_ultima + TIME '08:00'
     FROM ids
     UNION ALL
-    -- 4. ventas posteriores a la última entrada
+    -- 5. ventas posteriores a la última entrada
     SELECT producto_id, almacen_id, 'SALIDA', 1,
            (fecha_ultima + 1 + TIME '11:00')
              + (g - 1) * ((DATE '2026-11-15' - fecha_ultima - 1) * INTERVAL '1 day' / ventas_post)
@@ -426,7 +443,7 @@ DO $$
 DECLARE
     r TEXT;
 BEGIN
-    FOREACH r IN ARRAY ARRAY['usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
+    FOREACH r IN ARRAY ARRAY['usr_prueba_admin', 'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
                              'usr_gestor_regional', 'usr_cajero_norte',
                              'operador_almacen', 'auditor', 'inventory_manager', 'db_admin']
     LOOP
@@ -468,7 +485,11 @@ GRANT inventory_manager, auditor, operador_almacen,
 -- ---------------------------------------------------------------------
 -- PostgreSQL deja que cualquiera (PUBLIC) se conecte a una base nueva y
 -- ejecute las funciones nuevas. Se quita todo eso.
-REVOKE ALL ON DATABASE petit_monde FROM PUBLIC;
+-- current_database() permite correr el script en una base con otro nombre.
+DO $$
+BEGIN
+    EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
+END $$;
 REVOKE ALL ON SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL ROUTINES IN SCHEMA inventario FROM PUBLIC;
@@ -496,15 +517,22 @@ BEGIN
     END LOOP;
 END $$;
 
-GRANT CONNECT, TEMPORARY ON DATABASE petit_monde TO db_admin;
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO db_admin', current_database());
+END $$;
 
 -- ---------------------------------------------------------------------
 -- 5. Acceso a la base y al esquema para los demás roles
 -- ---------------------------------------------------------------------
 -- TEMPORARY permite crear tablas temporales, que usan los reportes.
 -- El operador no ejecuta reportes, por eso no lo recibe.
-GRANT CONNECT, TEMPORARY ON DATABASE petit_monde TO inventory_manager, auditor;
-GRANT CONNECT            ON DATABASE petit_monde TO operador_almacen;
+DO $$
+BEGIN
+    EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO inventory_manager, auditor',
+                   current_database());
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO operador_almacen', current_database());
+END $$;
 GRANT USAGE ON SCHEMA inventario TO inventory_manager, auditor, operador_almacen;
 
 -- ---------------------------------------------------------------------
@@ -582,6 +610,28 @@ CREATE POLICY pol_usuario_almacen_propio ON usuario_almacen
     USING (usuario = current_user);
 
 -- ---------------------------------------------------------------------
+-- Función de seguridad (predicado de las políticas)
+-- ---------------------------------------------------------------------
+-- Devuelve TRUE si el almacén está asignado al usuario de la sesión.
+-- Todas las políticas por sucursal la usan, así la regla vive en un solo
+-- lugar. Es SECURITY INVOKER (por defecto) para que current_user sea el
+-- usuario que consulta y no el dueño de la función.
+CREATE FUNCTION fn_almacen_autorizado(p_almacen_id INT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SET search_path = inventario, pg_temp
+AS $$
+    SELECT EXISTS (SELECT 1
+                   FROM usuario_almacen ua
+                   WHERE ua.usuario = current_user
+                     AND ua.almacen_id = p_almacen_id);
+$$;
+ALTER FUNCTION fn_almacen_autorizado(INT) OWNER TO db_admin;
+REVOKE ALL ON FUNCTION fn_almacen_autorizado(INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fn_almacen_autorizado(INT) TO inventory_manager, operador_almacen;
+
+-- ---------------------------------------------------------------------
 -- Activar RLS en las tablas operativas
 -- ---------------------------------------------------------------------
 -- FORCE hace que el RLS aplique incluso al dueño de la tabla; db_admin
@@ -606,7 +656,7 @@ ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 -- Políticas por sucursal
 -- ---------------------------------------------------------------------
 -- La condición es la misma en todas: el almacén de la fila tiene que
--- estar entre los almacenes asignados al usuario de la sesión.
+-- estar asignado al usuario de la sesión (fn_almacen_autorizado).
 -- USING filtra lo que se puede leer, actualizar o borrar; WITH CHECK
 -- impide insertar o dejar una fila en un almacén ajeno. En ventas,
 -- movimientos y transferencias, WITH CHECK también exige que la columna
@@ -614,25 +664,23 @@ ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY pol_inventario_sucursal ON inventario
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id));
 
 CREATE POLICY pol_movimiento_sucursal ON movimiento_inventario
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-                AND usuario = current_user);
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
 
 CREATE POLICY pol_venta_sucursal ON venta
     FOR ALL TO inventory_manager, operador_almacen
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-                AND usuario = current_user);
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
 
 CREATE POLICY pol_orden_compra_sucursal ON orden_compra
     FOR ALL TO inventory_manager
-    USING      (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user))
-    WITH CHECK (almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id));
 
 -- Los detalles no tienen almacén propio: se ven si su cabecera se ve
 -- (la consulta a la cabecera ya pasa por el RLS de esa tabla).
@@ -650,13 +698,13 @@ CREATE POLICY pol_ocd_sucursal ON orden_compra_detalle
 -- el origen o el destino, pero para registrarla necesita los dos.
 CREATE POLICY pol_transferencia_ver ON transferencia
     FOR SELECT TO inventory_manager
-    USING (almacen_origen_id  IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-        OR almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user));
+    USING (fn_almacen_autorizado(almacen_origen_id)
+        OR fn_almacen_autorizado(almacen_destino_id));
 
 CREATE POLICY pol_transferencia_registrar ON transferencia
     FOR INSERT TO inventory_manager
-    WITH CHECK (almacen_origen_id  IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
-            AND almacen_destino_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+    WITH CHECK (fn_almacen_autorizado(almacen_origen_id)
+            AND fn_almacen_autorizado(almacen_destino_id)
             AND usuario = current_user);
 
 -- ---------------------------------------------------------------------
@@ -739,8 +787,11 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
 --   En riesgo  el stock actual está por debajo del mínimo más el margen,
 --              pero lo pendiente alcanza para cubrir el mínimo.
 --   Óptimo     el stock actual supera el mínimo más el margen.
--- Cantidad a pedir = stock óptimo - stock actual, menos lo que ya está
--- pedido y pendiente de llegar (para no comprar dos veces lo mismo).
+-- Cantidad a pedir = stock óptimo - stock actual (fórmula del enunciado),
+-- y presupuesto = cantidad a pedir x costo unitario.
+-- Para apoyar la decisión de compra, el reporte también muestra el
+-- consumo reciente del almacén: unidades vendidas y stock promedio
+-- diario de los últimos 90 días (lo que pide el resultado de la prueba 4).
 -- ---------------------------------------------------------------------
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
@@ -754,6 +805,8 @@ RETURNS TABLE (
     stock_actual              INT,
     stock_minimo              INT,
     stock_optimo              INT,
+    stock_promedio            NUMERIC(10,1),
+    unidades_salida           INT,
     unidades_pendientes       INT,
     estado                    VARCHAR,
     cantidad_a_pedir          INT,
@@ -767,6 +820,7 @@ AS $$
 #variable_conflict use_column
 DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
+    v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
 BEGIN
     -- Validación de parámetros (fuera del bloque de excepciones para que
     -- el mensaje llegue tal cual al usuario)
@@ -790,12 +844,16 @@ BEGIN
         END IF;
         CREATE TEMP TABLE tmp_valoracion ON COMMIT DROP AS
         SELECT a.nombre                  AS almacen,
+               i.almacen_id,
+               i.producto_id,
                p.sku,
                p.nombre                  AS producto,
                c.nombre                  AS categoria,
                i.cantidad                AS stock_actual,
                i.stock_minimo,
                i.stock_optimo,
+               0::NUMERIC                AS stock_promedio,
+               0                         AS unidades_salida,
                COALESCE(pend.unidades, 0)::INT AS unidades_pendientes,
                p.costo_unitario,
                NULL::VARCHAR             AS estado,
@@ -831,10 +889,37 @@ BEGIN
             END;
 
         -- Paso 3: cantidad exacta a pedir para llegar al stock óptimo
+        -- (si el stock ya supera el óptimo, no se pide nada)
         UPDATE tmp_valoracion t
-        SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual - t.unidades_pendientes, 0);
+        SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual, 0);
 
-        -- Paso 4: resultado con costos y valor total por almacén
+        -- Paso 4: consumo de los últimos 90 días en ese almacén: unidades
+        -- vendidas (sin transferencias) y promedio del saldo al cierre de
+        -- cada día
+        UPDATE tmp_valoracion t
+        SET unidades_salida = COALESCE((
+                SELECT SUM(m.cantidad)
+                FROM movimiento_inventario m
+                WHERE m.producto_id = t.producto_id
+                  AND m.almacen_id  = t.almacen_id
+                  AND m.tipo = 'SALIDA'
+                  AND m.transferencia_id IS NULL
+                  AND m.fecha >= v_desde
+            ), 0),
+            stock_promedio = COALESCE((
+                SELECT AVG(saldo.cantidad)
+                FROM generate_series(v_desde, CURRENT_DATE, INTERVAL '1 day') AS dia
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(SUM(CASE WHEN m.tipo = 'ENTRADA' THEN m.cantidad
+                                             ELSE -m.cantidad END), 0) AS cantidad
+                    FROM movimiento_inventario m
+                    WHERE m.producto_id = t.producto_id
+                      AND m.almacen_id  = t.almacen_id
+                      AND m.fecha < dia + INTERVAL '1 day'
+                ) saldo
+            ), 0);
+
+        -- Paso 5: resultado con costos y valor total por almacén
         RETURN QUERY
         SELECT t.almacen,
                t.sku,
@@ -843,6 +928,8 @@ BEGIN
                t.stock_actual,
                t.stock_minimo,
                t.stock_optimo,
+               t.stock_promedio::NUMERIC(10,1),
+               t.unidades_salida,
                t.unidades_pendientes,
                t.estado,
                t.cantidad_a_pedir,
@@ -1299,15 +1386,18 @@ GRANT EXECUTE ON PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT)
     TO inventory_manager;
 
 
+COMMIT;   -- fin de la configuración (secciones 1 a 6)
+
+
 -- =====================================================================
 -- Proyecto III - Inventarios de Petit Monde
 -- 07. Pruebas funcionales 1 a 15
 -- =====================================================================
--- Se ejecuta con psql, conectado como postgres, sobre la base recién
--- cargada con los scripts 01 a 06. Cada prueba cambia al rol que le
--- corresponde con SET ROLE e imprime su número con RAISE NOTICE antes de
--- la llamada. El NOTICE muestra también current_user, para que se vea
--- con qué usuario corre cada prueba.
+-- Se ejecuta conectado como postgres, sobre la base recién cargada con
+-- los scripts 01 a 06. Cada prueba cambia al rol que le corresponde con
+-- SET ROLE e imprime su número con RAISE NOTICE antes de la llamada. El
+-- NOTICE muestra también current_user, para que se vea con qué usuario
+-- corre cada prueba.
 --
 -- Usuarios de prueba (creados en 03_rbac.sql):
 --   db_admin            rol de administración
@@ -1316,8 +1406,11 @@ GRANT EXECUTE ON PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT)
 --   usr_cajero_norte    miembro de operador_almacen (prueba 10)
 --   auditor             rol de auditoría
 --
--- Las pruebas 2, 3, 6, 10, 11, 14 y 15 deben terminar en ERROR: ese es
--- el resultado esperado. psql muestra el error y sigue con la próxima.
+-- En las pruebas 2, 3, 6, 10, 11, 14 y 15 el resultado esperado es un
+-- error. La instrucción que debe fallar va dentro de un bloque DO con
+-- EXCEPTION, que imprime el mensaje del motor como "ERROR obtenido: ...".
+-- Así el script no se detiene en el primer error esperado y llega hasta
+-- la prueba 15, tanto en psql como en pgAdmin.
 -- =====================================================================
 
 SET search_path TO inventario;
@@ -1366,8 +1459,19 @@ RESET ROLE;
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 2 (%): el gestor de inventario intenta crear un usuario y modificar el esquema', current_user; END $$;
 
-CREATE ROLE usr_intruso LOGIN;                       -- ERROR esperado
-ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- ERROR esperado
+DO $$
+BEGIN
+    CREATE ROLE usr_intruso LOGIN;                           -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
+
+DO $$
+BEGIN
+    ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -1384,7 +1488,14 @@ WHERE i.almacen_id = 1 AND p.sku IN ('ELE-101', 'ELE-105', 'OFF-201')
 ORDER BY p.sku;
 
 BEGIN;
-CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50]);  -- ERROR esperado
+DO $$
+DECLARE
+    v_venta_id INT;   -- recibe el parámetro de salida del procedimiento
+BEGIN
+    CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50], v_venta_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 ROLLBACK;
 
 -- existencias después: no cambió nada y no quedó ninguna venta
@@ -1438,7 +1549,14 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 6 (%): intento de transferir 5000 unidades de E
 
 BEGIN;
 -- Intento de traslado con sobrecupo
-CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000);  -- ERROR esperado
+DO $$
+DECLARE
+    v_transferencia_id INT;
+BEGIN
+    CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000, v_transferencia_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 ROLLBACK;
 
 -- los dos almacenes quedan igual que después de la prueba 5
@@ -1506,7 +1624,12 @@ RESET ROLE;
 SET ROLE usr_cajero_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 10 (%): un rol operativo sin permisos analíticos intenta ejecutar el reporte de valoración', current_user; END $$;
 
-SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- ERROR esperado
+DO $$
+BEGIN
+    PERFORM * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 
@@ -1520,8 +1643,13 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 11 (%): el auditor intenta insertar un producto', current_user; END $$;
 
-INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
-VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- ERROR esperado
+DO $$
+BEGIN
+    INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
+    VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -1561,7 +1689,18 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 14 (%): reporte de rotación con la fecha de inicio posterior a la fecha fin', current_user; END $$;
 
-SELECT * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- ERROR esperado
+-- Se imprime también la primera línea del CONTEXT, donde PostgreSQL
+-- indica la función y la línea del RAISE.
+DO $$
+DECLARE
+    v_contexto TEXT;
+BEGIN
+    PERFORM * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_contexto = PG_EXCEPTION_CONTEXT;
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    RAISE NOTICE 'CONTEXT: %', split_part(v_contexto, E'\n', 1);
+END $$;
 RESET ROLE;
 
 -- ---------------------------------------------------------------------
@@ -1571,6 +1710,21 @@ RESET ROLE;
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 15 (%): el auditor intenta procesar una venta y una transferencia', current_user; END $$;
 
-CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1]);  -- ERROR esperado
-CALL sp_transferir_inventario(1, 2, 'ELE-101', 1);      -- ERROR esperado
+DO $$
+DECLARE
+    v_venta_id INT;
+BEGIN
+    CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1], v_venta_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
+
+DO $$
+DECLARE
+    v_transferencia_id INT;
+BEGIN
+    CALL sp_transferir_inventario(1, 2, 'ELE-101', 1, v_transferencia_id);  -- debe fallar
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+END $$;
 RESET ROLE;

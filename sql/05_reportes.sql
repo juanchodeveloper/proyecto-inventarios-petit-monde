@@ -66,8 +66,11 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
 --   En riesgo  el stock actual está por debajo del mínimo más el margen,
 --              pero lo pendiente alcanza para cubrir el mínimo.
 --   Óptimo     el stock actual supera el mínimo más el margen.
--- Cantidad a pedir = stock óptimo - stock actual, menos lo que ya está
--- pedido y pendiente de llegar (para no comprar dos veces lo mismo).
+-- Cantidad a pedir = stock óptimo - stock actual (fórmula del enunciado),
+-- y presupuesto = cantidad a pedir x costo unitario.
+-- Para apoyar la decisión de compra, el reporte también muestra el
+-- consumo reciente del almacén: unidades vendidas y stock promedio
+-- diario de los últimos 90 días (lo que pide el resultado de la prueba 4).
 -- ---------------------------------------------------------------------
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
@@ -81,6 +84,8 @@ RETURNS TABLE (
     stock_actual              INT,
     stock_minimo              INT,
     stock_optimo              INT,
+    stock_promedio            NUMERIC(10,1),
+    unidades_salida           INT,
     unidades_pendientes       INT,
     estado                    VARCHAR,
     cantidad_a_pedir          INT,
@@ -94,6 +99,7 @@ AS $$
 #variable_conflict use_column
 DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
+    v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
 BEGIN
     -- Validación de parámetros (fuera del bloque de excepciones para que
     -- el mensaje llegue tal cual al usuario)
@@ -117,12 +123,16 @@ BEGIN
         END IF;
         CREATE TEMP TABLE tmp_valoracion ON COMMIT DROP AS
         SELECT a.nombre                  AS almacen,
+               i.almacen_id,
+               i.producto_id,
                p.sku,
                p.nombre                  AS producto,
                c.nombre                  AS categoria,
                i.cantidad                AS stock_actual,
                i.stock_minimo,
                i.stock_optimo,
+               0::NUMERIC                AS stock_promedio,
+               0                         AS unidades_salida,
                COALESCE(pend.unidades, 0)::INT AS unidades_pendientes,
                p.costo_unitario,
                NULL::VARCHAR             AS estado,
@@ -158,10 +168,37 @@ BEGIN
             END;
 
         -- Paso 3: cantidad exacta a pedir para llegar al stock óptimo
+        -- (si el stock ya supera el óptimo, no se pide nada)
         UPDATE tmp_valoracion t
-        SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual - t.unidades_pendientes, 0);
+        SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual, 0);
 
-        -- Paso 4: resultado con costos y valor total por almacén
+        -- Paso 4: consumo de los últimos 90 días en ese almacén: unidades
+        -- vendidas (sin transferencias) y promedio del saldo al cierre de
+        -- cada día
+        UPDATE tmp_valoracion t
+        SET unidades_salida = COALESCE((
+                SELECT SUM(m.cantidad)
+                FROM movimiento_inventario m
+                WHERE m.producto_id = t.producto_id
+                  AND m.almacen_id  = t.almacen_id
+                  AND m.tipo = 'SALIDA'
+                  AND m.transferencia_id IS NULL
+                  AND m.fecha >= v_desde
+            ), 0),
+            stock_promedio = COALESCE((
+                SELECT AVG(saldo.cantidad)
+                FROM generate_series(v_desde, CURRENT_DATE, INTERVAL '1 day') AS dia
+                CROSS JOIN LATERAL (
+                    SELECT COALESCE(SUM(CASE WHEN m.tipo = 'ENTRADA' THEN m.cantidad
+                                             ELSE -m.cantidad END), 0) AS cantidad
+                    FROM movimiento_inventario m
+                    WHERE m.producto_id = t.producto_id
+                      AND m.almacen_id  = t.almacen_id
+                      AND m.fecha < dia + INTERVAL '1 day'
+                ) saldo
+            ), 0);
+
+        -- Paso 5: resultado con costos y valor total por almacén
         RETURN QUERY
         SELECT t.almacen,
                t.sku,
@@ -170,6 +207,8 @@ BEGIN
                t.stock_actual,
                t.stock_minimo,
                t.stock_optimo,
+               t.stock_promedio::NUMERIC(10,1),
+               t.unidades_salida,
                t.unidades_pendientes,
                t.estado,
                t.cantidad_a_pedir,
