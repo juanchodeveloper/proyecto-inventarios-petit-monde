@@ -122,9 +122,10 @@ Entrega: **29/11/2026**. Se trabaja un poco cada día; cada fase va en su propia
 | 24/11 | `fase-4/reportes` | Reportes 1 y 2 |
 | 25/11 | `fase-5/transacciones` | Rutinas de venta y transferencia |
 | 26/11 | `fase-5/pruebas` + `fase-6/respaldos` | Pruebas 1 a 15 por rol y cálculos del cuadro de respaldos |
-| 27/11 | `informe` | Documento técnico con la plantilla del TEC |
-| 28/11 | `revision` | Auditoría completa, correcciones y PDF |
-| 29/11 | `main` | Script .sql único, .zip y entrega |
+| 27/11 | `fase-7/entrega-informe` | Script .sql único y documento técnico con la plantilla del TEC |
+| 28/11 | `fase-8/revision-cumplimiento` | Revisión contra el enunciado y funcionamiento del script en psql y pgAdmin |
+| 28/11 | `fase-9/revision-detalles` | Revisión de detalles, redacción y estética del código y del informe |
+| 29/11 | `fase-10/entrega` | .zip final y entrega |
 
 ```
 sql/        scripts por partes (se unen en un solo .sql para la entrega)
