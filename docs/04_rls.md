@@ -14,11 +14,18 @@ usuario_almacen (usuario, almacen_id)
   usr_cajero_norte    -> 2 (Bodega Norte)
 ```
 
-Las tablas operativas tienen RLS activado y una política con esta condición:
+La regla vive en una función de seguridad, `fn_almacen_autorizado(almacen_id)`, que devuelve `TRUE` si el almacén está asignado al usuario de la sesión. El enunciado pide «desarrollar funciones y políticas de seguridad integradas», y en SQL Server el filtro también se escribe como una función predicado que usa la política:
 
 ```sql
-almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)
+CREATE FUNCTION fn_almacen_autorizado(p_almacen_id INT) RETURNS BOOLEAN
+LANGUAGE sql STABLE
+AS $$
+    SELECT EXISTS (SELECT 1 FROM usuario_almacen ua
+                   WHERE ua.usuario = current_user AND ua.almacen_id = p_almacen_id);
+$$;
 ```
+
+Es `SECURITY INVOKER`, el valor por defecto, para que `current_user` sea quien consulta y no el dueño de la función. Las tablas operativas tienen RLS activado y una política que la llama, por ejemplo `USING (fn_almacen_autorizado(almacen_id))`.
 
 PostgreSQL agrega esa condición por su cuenta a cada consulta del usuario, así que la aplicación sigue ejecutando el mismo `SELECT * FROM inventario` y recibe solo sus filas. Es lo que pide el enunciado: filtrar «sin alterar el código de la aplicación cliente». `CREATE SECURITY POLICY`, que menciona el enunciado, es la sintaxis de SQL Server; en PostgreSQL lo mismo se hace con `ENABLE ROW LEVEL SECURITY` y `CREATE POLICY`.
 
@@ -74,7 +81,7 @@ FROM v_inventario_valorizado GROUP BY almacen;
 | `usr_gestor_central` | 5 productos, 4 140.00 | (no aparece) |
 | `usr_gestor_norte` | (no aparece) | 2 productos, 316.50 |
 
-Movimientos visibles: el auditor ve 129 del Central y 125 de la Norte (254 en total); el gestor y el cajero de la Norte ven solo los 125 de su bodega.
+Movimientos visibles: el auditor ve 151 del Central y 125 de la Norte (276 en total); el gestor y el cajero de la Norte ven solo los 125 de su bodega.
 
 El gestor de la Bodega Norte intentando tocar el Almacén Central:
 

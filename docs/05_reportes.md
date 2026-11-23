@@ -24,8 +24,9 @@ Se usa el nombre de las pruebas 4 y 10 (decisión D2). El enunciado lo titula `s
 
 1. Carga en `tmp_valoracion` las existencias de cada producto por almacén, con las unidades pendientes de las órdenes de compra en estado `PENDIENTE`.
 2. Asigna el estado de criticidad y la prioridad.
-3. Calcula la cantidad a pedir: `stock_optimo − stock_actual − unidades_pendientes`, sin bajar de 0. Se descuenta lo que ya está pedido para no comprarlo dos veces.
-4. Devuelve el resultado con el costo de reposición (`cantidad_a_pedir × costo_unitario`), el valor del stock y el valor total del inventario por almacén (`SUM ... OVER (PARTITION BY almacen)`), ordenado por prioridad de abastecimiento.
+3. Calcula la cantidad a pedir con la fórmula del enunciado, `stock_optimo − stock_actual`, sin bajar de 0.
+4. Calcula el consumo reciente en ese almacén: unidades vendidas y stock promedio diario de los últimos 90 días. El enunciado no los pone en la definición del Reporte 1, pero el resultado esperado de la prueba 4 dice que la tabla trae «el valor del inventario, stock promedio, unidades de salida y presupuesto estimado de reposición».
+5. Devuelve el resultado con el costo de reposición (`cantidad_a_pedir × costo_unitario`), el valor del stock y el valor total del inventario por almacén (`SUM ... OVER (PARTITION BY almacen)`), ordenado por prioridad de abastecimiento.
 
 | Estado | Regla | Prioridad |
 |---|---|---|
@@ -36,17 +37,19 @@ Se usa el nombre de las pruebas 4 y 10 (decisión D2). El enunciado lo titula `s
 
 Validaciones: margen fuera del rango 0–100 y almacén inexistente.
 
-**Resultado** con `SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0)`, ejecutado como `db_admin` (prueba 4):
+**Resultado** con `SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0)`, ejecutado como `db_admin` (prueba 4) el 22/11/2026:
 
-| SKU | Actual | Mín. | Ópt. | Pend. | Estado | A pedir | Costo reposición | Valor stock |
-|---|---|---|---|---|---|---|---|---|
-| OFF-202 | 0 | 2 | 8 | 5 | Agotado | 3 | 630.00 | 0.00 |
-| ELE-102 | 4 | 10 | 25 | 10 | En riesgo | 11 | 385.00 | 140.00 |
-| ELE-101 | 15 | 5 | 20 | 0 | Óptimo | 5 | 900.00 | 2 700.00 |
-| OFF-201 | 8 | 3 | 10 | 0 | Óptimo | 2 | 220.00 | 880.00 |
-| ELE-105 | 35 | 5 | 40 | 0 | Óptimo | 5 | 60.00 | 420.00 |
+| SKU | Actual | Mín. | Ópt. | Stock prom. (90 d) | Salidas (90 d) | Pend. | Estado | A pedir | Costo reposición | Valor stock |
+|---|---|---|---|---|---|---|---|---|---|---|
+| OFF-202 | 0 | 2 | 8 | 0.8 | 2 | 5 | Agotado | 8 | 1 680.00 | 0.00 |
+| ELE-102 | 4 | 10 | 25 | 8.8 | 18 | 10 | En riesgo | 21 | 735.00 | 140.00 |
+| ELE-101 | 15 | 5 | 20 | 17.4 | 11 | 0 | Óptimo | 5 | 900.00 | 2 700.00 |
+| OFF-201 | 8 | 3 | 10 | 7.0 | 2 | 0 | Óptimo | 2 | 220.00 | 880.00 |
+| ELE-105 | 35 | 5 | 40 | 39.1 | 9 | 0 | Óptimo | 5 | 60.00 | 420.00 |
 
-Valor total del inventario del Almacén Central: **4 140.00 USD**.
+Valor total del inventario del Almacén Central: **4 140.00 USD**. Presupuesto de reposición: **3 595.00 USD**.
+
+El stock promedio y las salidas se calculan sobre los 90 días anteriores a la fecha en que se ejecuta el reporte, así que esas dos columnas cambian según el día. El resto del reporte depende solo de las existencias.
 
 ## 2. Reporte 2: `sp_reporte_rotacion_inventario(p_fecha_inicio, p_fecha_fin, p_categoria_id)`
 
@@ -70,14 +73,13 @@ Validaciones: fecha de inicio posterior a la fecha fin (mensaje exacto del enunc
 
 | SKU | Stock prom. | Salidas | Valor salidas | Prom. diario | Días restantes | Clase |
 |---|---|---|---|---|---|---|
-| ELE-101 | 31.7 | 45 | 12 600.00 | 0.50 | 30 | Clase A (Alta Rotación) |
-| ELE-102 | 15.3 | 28 | 1 820.00 | 0.31 | 13 | Clase B (Rotación Media) |
-| ELE-105 | 21.0 | 3 | 75.00 | 0.03 | 1050 | Clase C (Baja Rotación) |
+| ELE-101 | 18.0 | 45 | 12 600.00 | 0.50 | 30 | Clase A (Alta Rotación) |
+| ELE-102 | 12.0 | 28 | 1 820.00 | 0.31 | 13 | Clase B (Rotación Media) |
+| ELE-105 | 35.0 | 3 | 75.00 | 0.03 | 1050 | Clase C (Baja Rotación) |
 
-Las unidades, el valor, el promedio diario, los días restantes y la clase coinciden con la salida esperada del enunciado. Hay dos diferencias, explicadas:
+Todo coincide con la salida esperada del enunciado, incluido el stock promedio. El historial de prueba del primer trimestre se armó para eso: ELE-101 empieza con 31 unidades y recibe 30 el 1/3/2026, ELE-102 empieza con 25 y recibe 5, y ELE-105 empieza con 37. Los promedios se recalcularon por separado con Python (18.04, 12.04 y 34.99).
 
-- **ELE-105 da 1050 días y no 1166.** El ejemplo redondeó el promedio a 0.03 antes de dividir (35 / 0.03 = 1166). El valor exacto es 35 / (3/90) = 1050 (decisión D5).
-- **El stock promedio** sale de los datos de prueba de este proyecto. El de ELE-101 (31.7) se recalculó por separado con Python y coincide.
+La única diferencia es que **ELE-105 da 1050 días y no 1166**. El ejemplo redondeó el promedio a 0.03 antes de dividir (35 / 0.03 = 1166); el valor exacto es 35 / (3/90) = 1050 (decisión D5).
 
 **Bitácora.** El auditor es de solo lectura y no tiene `INSERT` sobre `bitacora_reporte`. El registro lo hace `fn_registrar_reporte`, una función `SECURITY DEFINER` que solo inserta una fila, tiene `search_path` fijo y solo pueden ejecutarla los roles de reportes. El auditor puede consultar la bitácora, pero no escribir en ella directamente.
 

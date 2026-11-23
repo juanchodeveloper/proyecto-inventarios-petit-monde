@@ -83,16 +83,20 @@ Decisiones detrás de la matriz:
 
 `TEMPORARY` se da solo a quienes ejecutan reportes, porque los procedimientos de la Fase 4 usan tablas temporales.
 
-## 5. Permisos sobre procedimientos (se completan en las fases 4 y 5)
+## 5. Permisos sobre funciones y procedimientos
+
+Tabla leída del catálogo con `has_function_privilege`, con todas las rutinas ya creadas. Ninguna se puede ejecutar desde `PUBLIC`.
 
 | Rutina | `db_admin` | `inventory_manager` | `auditor` | `operador_almacen` |
 |---|---|---|---|---|
 | `sp_reporte_valoracion_reabastecimiento` | Sí | Sí | No | No |
 | `sp_reporte_rotacion_inventario` | Sí | Sí | Sí | No |
-| Rutina 1: venta (checkout) | Sí | Sí | No | Sí |
-| Rutina 2: transferencia | Sí | Sí | No | No |
+| `sp_procesar_venta` (Rutina 1) | Sí | Sí | No | Sí |
+| `sp_transferir_inventario` (Rutina 2) | Sí | Sí | No | No |
+| `fn_registrar_reporte` (bitácora de reportes) | Sí | Sí | Sí | No |
+| `fn_almacen_autorizado` (predicado del RLS) | Sí | Sí | No | Sí |
 
-Esta tabla sale de las secciones de seguridad de cada reporte y rutina del enunciado. Cuando las rutinas existan, se regenerará desde el catálogo igual que la matriz de tablas.
+Los permisos de los reportes y las rutinas salen de las secciones de seguridad de cada uno en el enunciado. `fn_almacen_autorizado` la ejecutan los roles que tienen políticas por sucursal, porque PostgreSQL evalúa la política con los permisos de quien hace la consulta.
 
 ## 6. Comprobación
 
@@ -106,7 +110,7 @@ Esta tabla sale de las secciones de seguridad de cada reporte y rutina del enunc
 | `inventory_manager` | `DROP TABLE producto` | `ERROR: must be owner of table producto` |
 | `inventory_manager` | `DELETE` en movimientos | `ERROR: permission denied for table movimiento_inventario` |
 | `inventory_manager` | `UPDATE` e `INSERT` en `producto` | Permitido |
-| `auditor` | Consultar movimientos y la vista | Permitido (254 movimientos) |
+| `auditor` | Consultar movimientos y la vista | Permitido (276 movimientos) |
 | `auditor` | `INSERT` en `producto` | `ERROR: permission denied for table producto` (resultado esperado de la prueba 11) |
 | `operador_almacen` | Consultar la vista de valorización | `ERROR: permission denied for view v_inventario_valorizado` |
 | `operador_almacen` | Cambiar `stock_minimo` | `ERROR: permission denied for table inventario` |
