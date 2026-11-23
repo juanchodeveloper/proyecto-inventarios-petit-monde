@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Proyecto III - Inventarios de Petit Monde
 -- 01. Esquema normalizado (FNBC)
--- Motor: PostgreSQL 18. Se ejecuta conectado a la base petit_monde.
+-- Motor: PostgreSQL 18. Se ejecuta conectado a la base del proyecto
+-- (por ejemplo, petit_monde).
 -- =====================================================================
 -- Todas las tablas viven en el esquema "inventario" para poder dar y
 -- quitar permisos a nivel de esquema en la fase de RBAC.
