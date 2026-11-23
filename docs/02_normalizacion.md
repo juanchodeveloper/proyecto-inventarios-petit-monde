@@ -73,6 +73,8 @@ En cada tabla, todo determinante debe ser clave candidata. Se revisó tabla por 
 | venta / venta_detalle | `venta_id` / `(venta_id, producto_id)` | los mismos | Sí |
 | transferencia | `transferencia_id` | el mismo | Sí |
 | movimiento_inventario | `movimiento_id` | el mismo | Sí |
+| usuario_almacen (Fase 3) | `(usuario, almacen_id)` | el mismo: la tabla es toda clave | Sí |
+| bitacora_reporte (Fase 4) | `bitacora_id` | el mismo | Sí |
 
 La subcategoría es el único caso delicado. Si se hubiera usado solo el nombre como clave, «Periféricos» chocaría entre dos categorías. Por eso la restricción `UNIQUE` es `(categoria_id, nombre)`.
 
@@ -215,7 +217,7 @@ erDiagram
 
 ### DER definitivo generado en el motor
 
-El enunciado pide el DER «en su motor de base de datos». Se generó con la herramienta ERD de pgAdmin 4 (versión 9.19), conectada a la base `petit_monde`. pgAdmin lee las 12 tablas y las 19 llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama refleja exactamente lo que está implementado. El archivo editable es `der_petit_monde.pgerd`.
+El enunciado pide el DER «en su motor de base de datos». Se generó con la herramienta ERD de pgAdmin 4 (versión 9.19), conectada a la base `petit_monde`. pgAdmin lee las 14 tablas y las 20 llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama refleja exactamente lo que está implementado. Incluye `usuario_almacen` (Fase 3) y `bitacora_reporte` (Fase 4), que se agregaron después de la normalización. El archivo editable es `der_petit_monde.pgerd`.
 
 ![DER de petit_monde generado en pgAdmin](der_petit_monde.png)
 

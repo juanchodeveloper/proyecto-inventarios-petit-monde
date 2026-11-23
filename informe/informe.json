@@ -1,5 +1,5 @@
 {
-  "curso_codigo": "[CÓDIGO]",
+  "curso_codigo": "TI-3600",
   "curso_nombre": "Bases de Datos",
   "encabezado": "Auditoría y Rediseño",
   "profesor": "Jacqueline Tatiana Solís Céspedes",
@@ -26,7 +26,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Este informe documenta lo que piden los requisitos de entrega: el análisis de normalización, la matriz de permisos RBAC, la arquitectura y las pruebas de las políticas de RLS, y el cuadro de recuperación y respaldos. El código completo, con los datos de prueba, los procedimientos almacenados y las pruebas 1 a 15, está en el archivo Proyecto_III_Petit_Monde.sql que acompaña este documento."
+      "texto": "Este informe documenta lo que piden los requisitos de entrega: el análisis de normalización, la matriz de permisos RBAC, la arquitectura y las pruebas de las políticas de RLS, y el cuadro de recuperación y respaldos. El código completo, con los datos de prueba, los procedimientos almacenados y las pruebas 1 a 15, está en el archivo Proyecto_III_Petit_Monde.sql que acompaña este documento. Ese archivo se ejecuta completo, conectado como postgres, con psql o con el Query Tool de pgAdmin. En las pruebas cuyo resultado esperado es un error, la instrucción va dentro de un bloque DO que muestra el mensaje del motor, para que el script no se detenga en el primer error y llegue hasta la prueba 15."
     },
     {
       "tipo": "p",
@@ -83,6 +83,11 @@
           "Días restantes de ELE-105",
           "La salida esperada indica 1166 días",
           "El resultado es 1050: el ejemplo dividió 35 entre 0.03 ya redondeado, y el valor exacto es 35 / (3/90)"
+        ],
+        [
+          "Resultado de la prueba 4",
+          "Pide que el Reporte 1 devuelva también el stock promedio y las unidades de salida, que la definición del reporte no incluye",
+          "Se agregan las dos columnas, calculadas sobre los últimos 90 días en cada almacén"
         ],
         [
           "Temporada alta",
@@ -279,6 +284,18 @@
           "movimiento_id",
           "La clave",
           "Sí"
+        ],
+        [
+          "usuario_almacen",
+          "(usuario, almacen_id)",
+          "La clave",
+          "Sí"
+        ],
+        [
+          "bitacora_reporte",
+          "bitacora_id",
+          "La clave",
+          "Sí"
         ]
       ]
     },
@@ -354,7 +371,7 @@
     },
     {
       "tipo": "p",
-      "texto": "La Figura 1 es el DER generado con la herramienta ERD de pgAdmin 4 a partir de la base implementada. pgAdmin lee las tablas y las llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama muestra lo que está creado en el motor. Incluye las doce tablas del modelo de inventario; las tablas de apoyo usuario_almacen y bitacora_reporte se crean en los scripts de seguridad y de reportes y se describen en la sección 4 y en el script."
+      "texto": "La Figura 1 es el DER generado con la herramienta ERD de pgAdmin 4 a partir de la base implementada. pgAdmin lee las tablas y las llaves foráneas directamente del catálogo de PostgreSQL, así que el diagrama muestra lo que está creado en el motor: las 14 tablas del esquema y sus 20 llaves foráneas, incluidas usuario_almacen, que usa el RLS, y bitacora_reporte, que guarda las ejecuciones del Reporte 2."
     },
     {
       "tipo": "figura",
@@ -667,6 +684,13 @@
           "Sí",
           "Sí",
           "No"
+        ],
+        [
+          "fn_almacen_autorizado (RLS)",
+          "Sí",
+          "Sí",
+          "No",
+          "Sí"
         ]
       ]
     },
@@ -688,7 +712,7 @@
     },
     {
       "tipo": "p",
-      "texto": "El filtro se basa en el usuario de la sesión (current_user) y en la tabla usuario_almacen, que asigna a cada usuario sus almacenes. usr_gestor_central y usr_gestor_norte tienen un almacén cada uno, usr_gestor_regional tiene los dos y usr_cajero_norte tiene la Bodega Norte. Cada tabla operativa tiene el RLS activado con ENABLE y FORCE ROW LEVEL SECURITY, y una política con esta condición: almacen_id IN (SELECT almacen_id FROM usuario_almacen WHERE usuario = current_user)."
+      "texto": "El filtro se basa en el usuario de la sesión (current_user) y en la tabla usuario_almacen, que asigna a cada usuario sus almacenes. usr_gestor_central y usr_gestor_norte tienen un almacén cada uno, usr_gestor_regional tiene los dos y usr_cajero_norte tiene la Bodega Norte. Como el enunciado pide funciones y políticas de seguridad, la regla está en la función fn_almacen_autorizado(almacen_id), que devuelve TRUE si el almacén está asignado al usuario de la sesión. Es SECURITY INVOKER para que current_user sea quien consulta y no el dueño de la función. Cada tabla operativa tiene el RLS activado con ENABLE y FORCE ROW LEVEL SECURITY, y una política que llama a esa función, por ejemplo USING (fn_almacen_autorizado(almacen_id))."
     },
     {
       "tipo": "p",
@@ -754,17 +778,17 @@
       "filas": [
         [
           "inventario",
-          "almacen_id entre los almacenes del usuario",
+          "fn_almacen_autorizado(almacen_id)",
           "USING y WITH CHECK"
         ],
         [
           "movimiento_inventario, venta",
-          "almacen_id entre los almacenes del usuario",
+          "fn_almacen_autorizado(almacen_id)",
           "WITH CHECK exige además usuario = current_user"
         ],
         [
           "orden_compra",
-          "almacen_id entre los almacenes del usuario",
+          "fn_almacen_autorizado(almacen_id)",
           "Solo para inventory_manager"
         ],
         [
@@ -774,7 +798,7 @@
         ],
         [
           "transferencia",
-          "Ver: origen o destino propio. Registrar: origen y destino propios",
+          "Ver: la función es TRUE para el origen o el destino. Registrar: para los dos",
           "Dos políticas separadas, FOR SELECT y FOR INSERT"
         ],
         [
