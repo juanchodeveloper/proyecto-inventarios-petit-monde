@@ -8,7 +8,7 @@
 -- Profesora:   Jacqueline Tatiana Solís Céspedes
 -- Estudiantes: Andres Belisario Bello Ramirez
 --              Juan Pablo Picado Salas
--- Motor:       PostgreSQL 18
+-- Motor:       PostgreSQL 16 o superior (probado en 18.4)
 -- =====================================================================
 -- Cómo ejecutarlo:
 --   1. Crear una base vacía, por ejemplo:  CREATE DATABASE petit_monde;
@@ -36,19 +36,19 @@
 
 BEGIN;
 
+-- La sintaxis GRANT ... WITH INHERIT FALSE, SET FALSE existe desde PostgreSQL 16
+DO $$
+BEGIN
+    IF current_setting('server_version_num')::INT < 160000 THEN
+        RAISE EXCEPTION 'Este script requiere PostgreSQL 16 o superior; este servidor es %.',
+            current_setting('server_version');
+    END IF;
+END $$;
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 01. Esquema normalizado (FNBC)
--- Motor: PostgreSQL 18. Se ejecuta conectado a la base del proyecto
--- (por ejemplo, petit_monde).
--- =====================================================================
--- Todas las tablas viven en el esquema "inventario" para poder dar y
--- quitar permisos a nivel de esquema en la fase de RBAC.
--- Los montos se guardan como NUMERIC(12,2) (sin el signo $) y las fechas
--- de eventos como TIMESTAMPTZ. Los valores que se pueden calcular
--- (valor total del stock, estado del stock, última entrada) no se guardan.
--- =====================================================================
+
+-- 01_esquema.sql
+-- Esquema normalizado (FNBC) de Petit Monde. Montos en NUMERIC(12,2) y fechas
+-- en TIMESTAMPTZ; lo que se puede calcular (valor y estado del stock) no se guarda.
 
 SET client_min_messages = warning;   -- oculta los avisos del DROP ... CASCADE
 DROP SCHEMA IF EXISTS inventario CASCADE;
@@ -56,18 +56,14 @@ RESET client_min_messages;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
 
--- ---------------------------------------------------------------------
--- Catálogos
--- ---------------------------------------------------------------------
+-- Catálogos -------------------------------------------------------------
 
 CREATE TABLE categoria (
     categoria_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre        VARCHAR(60) NOT NULL UNIQUE
 );
 
--- La subcategoría depende de su categoría: "Periféricos" existe en
--- Electrónica y en Accesorios, por eso el nombre es único solo dentro
--- de cada categoría.
+-- "Periféricos" existe en dos categorías: el nombre es único dentro de cada una
 CREATE TABLE subcategoria (
     subcategoria_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     categoria_id     INT NOT NULL REFERENCES categoria (categoria_id) ON DELETE RESTRICT,
@@ -83,8 +79,7 @@ CREATE TABLE proveedor (
     pais          VARCHAR(60)  NOT NULL
 );
 
--- La "ubicación" del anexo (ej. "Cartago, Costa Rica") se separa en
--- ciudad y país para que cada columna tenga un solo valor (1FN).
+-- La ubicación del anexo ("Cartago, Costa Rica") se separa en ciudad y país (1FN)
 CREATE TABLE almacen (
     almacen_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre      VARCHAR(60) NOT NULL UNIQUE,
@@ -105,13 +100,10 @@ CREATE TABLE producto (
 CREATE INDEX ix_producto_subcategoria ON producto (subcategoria_id);
 CREATE INDEX ix_producto_proveedor    ON producto (proveedor_id);
 
--- ---------------------------------------------------------------------
--- Existencias por producto y almacén
--- ---------------------------------------------------------------------
--- Una fila por cada producto en cada almacén. La clave es compuesta
--- (producto, almacén). El pasillo y el estante pueden quedar vacíos
--- cuando un producto llega a un almacén por transferencia y aún no se
--- ha ubicado.
+-- Existencias -----------------------------------------------------------
+
+-- Una fila por producto y almacén. Pasillo y estante quedan vacíos si el
+-- producto llegó por transferencia y todavía no se ha ubicado.
 CREATE TABLE inventario (
     producto_id   INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
     almacen_id    INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -125,9 +117,8 @@ CREATE TABLE inventario (
 );
 CREATE INDEX ix_inventario_almacen ON inventario (almacen_id);
 
--- ---------------------------------------------------------------------
--- Órdenes de compra (para las "unidades pendientes" del Reporte 1)
--- ---------------------------------------------------------------------
+-- Órdenes de compra (unidades pendientes del Reporte 1) -----------------
+
 CREATE TABLE orden_compra (
     orden_compra_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     proveedor_id     INT  NOT NULL REFERENCES proveedor (proveedor_id) ON DELETE RESTRICT,
@@ -147,10 +138,9 @@ CREATE TABLE orden_compra_detalle (
 );
 CREATE INDEX ix_ocd_producto ON orden_compra_detalle (producto_id);
 
--- ---------------------------------------------------------------------
--- Ventas (Rutina 1: checkout)
--- ---------------------------------------------------------------------
--- El total de la venta no se guarda: se calcula sumando el detalle.
+-- Ventas (Rutina 1) -----------------------------------------------------
+
+-- El total no se guarda: sale de sumar el detalle
 CREATE TABLE venta (
     venta_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     almacen_id  INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -159,9 +149,7 @@ CREATE TABLE venta (
 );
 CREATE INDEX ix_venta_almacen ON venta (almacen_id);
 
--- precio_unitario guarda el precio cobrado en ese momento; no es un dato
--- repetido del producto, porque el precio del producto puede cambiar
--- después y la venta debe conservar lo que realmente se cobró.
+-- precio_unitario es el precio cobrado ese día; el del producto puede cambiar después
 CREATE TABLE venta_detalle (
     venta_id         INT NOT NULL REFERENCES venta (venta_id) ON DELETE CASCADE,
     producto_id      INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
@@ -171,9 +159,8 @@ CREATE TABLE venta_detalle (
 );
 CREATE INDEX ix_venta_detalle_producto ON venta_detalle (producto_id);
 
--- ---------------------------------------------------------------------
--- Transferencias entre almacenes (Rutina 2)
--- ---------------------------------------------------------------------
+-- Transferencias entre almacenes (Rutina 2) -----------------------------
+
 CREATE TABLE transferencia (
     transferencia_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     almacen_origen_id   INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -188,13 +175,10 @@ CREATE INDEX ix_transferencia_origen   ON transferencia (almacen_origen_id);
 CREATE INDEX ix_transferencia_destino  ON transferencia (almacen_destino_id);
 CREATE INDEX ix_transferencia_producto ON transferencia (producto_id);
 
--- ---------------------------------------------------------------------
--- Movimientos de inventario (bitácora de entradas y salidas)
--- ---------------------------------------------------------------------
--- Cada cambio de existencias deja una fila aquí. Si el movimiento viene
--- de una venta o de una transferencia, se guarda la referencia (como
--- máximo una de las dos). Los movimientos de la carga inicial no tienen
--- referencia.
+-- Movimientos de inventario ---------------------------------------------
+
+-- Cada cambio de existencias deja una fila. Puede venir de una venta o de una
+-- transferencia, nunca de las dos; la carga inicial no tiene referencia.
 CREATE TABLE movimiento_inventario (
     movimiento_id     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     producto_id       INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
@@ -207,19 +191,16 @@ CREATE TABLE movimiento_inventario (
     transferencia_id  INT REFERENCES transferencia (transferencia_id) ON DELETE RESTRICT,
     CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1)
 );
--- los reportes filtran por producto o almacén y por rango de fechas
+-- los reportes filtran por producto o almacén y por fecha
 CREATE INDEX ix_movimiento_producto_fecha ON movimiento_inventario (producto_id, fecha);
 CREATE INDEX ix_movimiento_almacen_fecha  ON movimiento_inventario (almacen_id, fecha);
 CREATE INDEX ix_movimiento_venta          ON movimiento_inventario (venta_id);
 CREATE INDEX ix_movimiento_transferencia  ON movimiento_inventario (transferencia_id);
 
--- ---------------------------------------------------------------------
--- Vista de consulta
--- ---------------------------------------------------------------------
--- Muestra el inventario como lo veía el cliente en su tabla plana, pero
--- calculando en el momento el valor total y el estado del stock.
--- security_invoker = true hace que la vista se consulte con los permisos
--- y las políticas RLS de quien la usa, no con las del dueño de la vista.
+-- Vista -----------------------------------------------------------------
+
+-- El inventario como en la tabla del anexo, con valor y estado calculados.
+-- security_invoker hace que respete el RLS de quien la consulta.
 CREATE VIEW v_inventario_valorizado WITH (security_invoker = true) AS
 SELECT i.almacen_id,
        a.nombre                         AS almacen,
@@ -242,24 +223,13 @@ JOIN categoria c    ON c.categoria_id = s.categoria_id
 JOIN almacen a      ON a.almacen_id = i.almacen_id;
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 02. Datos de prueba
--- =====================================================================
--- Salen del Anexo 1, ya separados en sus tablas. Lo que no estaba en el
--- anexo y hace falta para los reportes se marca como SUPUESTO:
---   * el stock óptimo de cada producto,
---   * el producto ELE-105 (aparece en la salida esperada del Reporte 2),
---   * las órdenes de compra pendientes,
---   * el historial de movimientos de 2026.
--- El historial se armó para que, al final, las existencias y la última
--- entrada de cada producto coincidan exactamente con el anexo.
--- =====================================================================
+-- 02_datos.sql
+-- Datos del Anexo 1 separados en sus tablas. Lo que el anexo no trae y los
+-- reportes necesitan va marcado como SUPUESTO.
 
 SET search_path TO inventario;
 
--- Categorías en orden alfabético: Electrónica queda con el ID 2, que es
--- el que usa el ejemplo del Reporte 2.
+-- En orden alfabético, Electrónica queda con el ID 2 (el del ejemplo del Reporte 2)
 INSERT INTO categoria (nombre) VALUES
     ('Accesorios'),     -- 1
     ('Electrónica'),    -- 2
@@ -278,14 +248,12 @@ INSERT INTO proveedor (nombre, contacto, telefono, pais) VALUES
     ('Muebles & Confort',  'Ana Gómez',   '+506 8888-2222', 'Costa Rica'),
     ('Importadora Global', 'Luis Mora',   '+506 8888-3333', 'Costa Rica');
 
--- Almacén Central queda con el ID 1 y Bodega Norte con el ID 2, como en
--- las pruebas del enunciado.
+-- Central = 1 y Norte = 2, como en las pruebas del enunciado
 INSERT INTO almacen (nombre, ciudad, pais) VALUES
     ('Almacén Central', 'Cartago',  'Costa Rica'),   -- 1
     ('Bodega Norte',    'San José', 'Costa Rica');   -- 2
 
--- Productos. Se busca la subcategoría por categoría + nombre porque
--- "Periféricos" y "Cables" existen en dos categorías.
+-- La subcategoría se busca por categoría y nombre: "Periféricos" y "Cables" se repiten
 INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
 SELECT p.sku, p.nombre, s.subcategoria_id, pr.proveedor_id, p.costo, p.precio
 FROM (VALUES
@@ -302,7 +270,7 @@ JOIN subcategoria s  ON s.categoria_id = c.categoria_id AND s.nombre = p.subcate
 JOIN proveedor    pr ON pr.nombre = p.proveedor
 ORDER BY p.sku;   -- IDs fijos: ACC-301 = 1, ACC-302 = 2, ELE-101 = 3, ...
 
--- Existencias actuales (iguales al anexo). stock_optimo es SUPUESTO.
+-- Existencias del anexo; stock_optimo es SUPUESTO
 INSERT INTO inventario (producto_id, almacen_id, pasillo, estante, cantidad, stock_minimo, stock_optimo)
 SELECT pr.producto_id, a.almacen_id, i.pasillo, i.estante, i.cantidad, i.minimo, i.optimo
 FROM (VALUES
@@ -317,7 +285,7 @@ FROM (VALUES
 JOIN producto pr ON pr.sku = i.sku
 JOIN almacen  a  ON a.nombre = i.almacen;
 
--- Órdenes de compra (SUPUESTO): dos pendientes y una ya recibida.
+-- Órdenes de compra (SUPUESTO): dos pendientes y una recibida
 INSERT INTO orden_compra (proveedor_id, almacen_id, fecha, estado)
 SELECT pr.proveedor_id, a.almacen_id, o.fecha, o.estado
 FROM (VALUES
@@ -337,20 +305,12 @@ FROM (VALUES
 ) AS d (orden, sku, cantidad)
 JOIN producto pr ON pr.sku = d.sku;
 
--- ---------------------------------------------------------------------
--- Historial de movimientos 2026 (SUPUESTO)
--- ---------------------------------------------------------------------
--- Para cada producto:
---   1. entrada inicial el 20/12/2025,
---   2. ventas unitarias repartidas en el primer trimestre de 2026
---      (ELE-101: 45, ELE-102: 28, ELE-105: 3, como en el Reporte 2),
---   3. en ELE-101 y ELE-102, un reabastecimiento el 1/3/2026,
---   4. la última entrada del anexo, con su fecha y cantidad,
---   5. ventas unitarias después de esa entrada hasta el 15/11/2026.
--- Las cantidades del primer trimestre se eligieron para que el stock
--- promedio del Reporte 2 dé 18.0, 12.0 y 35.0, como la salida esperada.
+-- Historial de movimientos 2026 (SUPUESTO) ------------------------------
+
+-- Las cantidades del primer trimestre dan las salidas (45, 28 y 3) y el stock
+-- promedio (18.0, 12.0 y 35.0) de la salida esperada del Reporte 2.
 -- Cuadre: inicial - ventas T1 + reabastecimiento + última entrada
---         - ventas posteriores = cantidad actual del anexo.
+--         - ventas posteriores = cantidad actual del anexo
 WITH plan (sku, almacen, inicial, ventas_t1, reabast_t1, fecha_ultima, cant_ultima, ventas_post) AS (
     VALUES
     ('ELE-101', 'Almacén Central', 31, 45, 30, DATE '2026-10-15', 10, 11),
@@ -368,30 +328,29 @@ ids AS (
     JOIN almacen  a  ON a.nombre = pl.almacen
 ),
 movs AS (
-    -- 1. entrada inicial
+    -- entrada inicial (20/12/2025)
     SELECT producto_id, almacen_id, 'ENTRADA' AS tipo, inicial AS cantidad,
            TIMESTAMPTZ '2025-12-20 09:00' AS fecha
     FROM ids
     UNION ALL
-    -- 2. ventas del primer trimestre, una unidad por movimiento,
-    --    repartidas entre el 1/1 y el 31/3 de 2026
+    -- ventas de una unidad repartidas en el primer trimestre
     SELECT producto_id, almacen_id, 'SALIDA', 1,
            TIMESTAMPTZ '2026-01-01 10:00'
              + (g - 1) * (INTERVAL '89 days' / ventas_t1)
     FROM ids, generate_series(1, ventas_t1) AS g
     UNION ALL
-    -- 3. reabastecimiento del primer trimestre
+    -- reabastecimiento del 1/3/2026 (ELE-101 y ELE-102)
     SELECT producto_id, almacen_id, 'ENTRADA', reabast_t1,
            TIMESTAMPTZ '2026-03-01 08:00'
     FROM ids
     WHERE reabast_t1 > 0
     UNION ALL
-    -- 4. última entrada del anexo
+    -- última entrada del anexo
     SELECT producto_id, almacen_id, 'ENTRADA', cant_ultima,
            fecha_ultima + TIME '08:00'
     FROM ids
     UNION ALL
-    -- 5. ventas posteriores a la última entrada
+    -- ventas posteriores, hasta el 15/11/2026
     SELECT producto_id, almacen_id, 'SALIDA', 1,
            (fecha_ultima + 1 + TIME '11:00')
              + (g - 1) * ((DATE '2026-11-15' - fecha_ultima - 1) * INTERVAL '1 day' / ventas_post)
@@ -403,42 +362,19 @@ FROM movs
 ORDER BY fecha;
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 03. Control de acceso basado en roles (RBAC)
--- =====================================================================
--- Se ejecuta como superusuario (postgres), después de 01 y 02.
---
--- Roles de grupo (no inician sesión; agrupan permisos):
---   db_admin           administrador general: dueño de la estructura,
---                      gestiona usuarios y no queda limitado por RLS.
---   inventory_manager  gestor de inventario: lee, inserta y actualiza
---                      productos y stock; vende, transfiere y ve reportes.
---   auditor            solo lectura sobre movimientos, ventas y reportes.
---   operador_almacen   cajero o empleado operativo: solo registra ventas.
---                      Es el rol "sin permisos gerenciales" de la prueba 10.
---
--- Usuarios de ejemplo (sí inician sesión y heredan los permisos de su
--- grupo). Su almacén asignado se define en la fase de RLS:
---   usr_admin           -> db_admin
---   usr_gestor_central  -> inventory_manager  (Almacén Central)
---   usr_gestor_norte    -> inventory_manager  (Bodega Norte)
---   usr_gestor_regional -> inventory_manager  (los dos almacenes)
---   usr_cajero_norte    -> operador_almacen   (Bodega Norte)
---
--- Principio de mínimo privilegio: nadie tiene nada por defecto; cada
--- permiso se otorga de forma explícita y ningún rol operativo puede
--- borrar (DELETE) datos.
--- =====================================================================
+-- 03_rbac.sql
+-- Roles y permisos con mínimo privilegio. Se corre como postgres.
+--   db_admin           administrador: dueño de la estructura, crea usuarios, no lo limita el RLS
+--   inventory_manager  gestor: lee, inserta y actualiza productos y stock; vende, transfiere y ve reportes
+--   auditor            solo lectura
+--   operador_almacen   cajero: solo vende (es el rol de la prueba 10)
 
 SET search_path TO inventario;
 
--- ---------------------------------------------------------------------
--- 1. Limpieza para poder volver a ejecutar el script
--- ---------------------------------------------------------------------
--- Los roles existen en todo el servidor, no solo en esta base. Si ya
--- existen, sus objetos pasan a postgres (REASSIGN, para no borrar las
--- tablas), se les quitan los permisos (DROP OWNED) y se eliminan.
+-- Limpieza para poder correr el script otra vez ---------------------------
+
+-- Los roles son de todo el servidor. Si ya existen, sus objetos pasan a postgres
+-- (para no borrar tablas), se les quitan los permisos y se eliminan.
 DO $$
 DECLARE
     r TEXT;
@@ -455,37 +391,31 @@ BEGIN
     END LOOP;
 END $$;
 
--- ---------------------------------------------------------------------
--- 2. Roles de grupo y usuarios
--- ---------------------------------------------------------------------
--- CREATEROLE y BYPASSRLS son atributos que no se heredan: para usarlos
--- hay que hacer SET ROLE db_admin.
+-- Roles de grupo y usuarios -----------------------------------------------
+
+-- CREATEROLE y BYPASSRLS no se heredan: se usan con SET ROLE db_admin
 CREATE ROLE db_admin          NOLOGIN CREATEROLE BYPASSRLS;
 CREATE ROLE inventory_manager NOLOGIN;
 CREATE ROLE auditor           NOLOGIN;
 CREATE ROLE operador_almacen  NOLOGIN;
 
--- En producción cada usuario recibiría su contraseña con
--- ALTER ROLE ... PASSWORD; aquí no se define para no dejarla en el script.
+-- Usuarios de prueba; la contraseña no se deja en el script
 CREATE ROLE usr_admin           LOGIN IN ROLE db_admin;
 CREATE ROLE usr_gestor_central  LOGIN IN ROLE inventory_manager;
 CREATE ROLE usr_gestor_norte    LOGIN IN ROLE inventory_manager;
 CREATE ROLE usr_gestor_regional LOGIN IN ROLE inventory_manager;
 CREATE ROLE usr_cajero_norte    LOGIN IN ROLE operador_almacen;
 
--- Desde PostgreSQL 16, CREATEROLE solo deja administrar los roles sobre
--- los que se tiene ADMIN OPTION. Con esto db_admin puede agregar o quitar
--- miembros y modificar estos roles, sin heredar sus permisos.
+-- Desde PostgreSQL 16, CREATEROLE necesita ADMIN OPTION para administrar un rol.
+-- db_admin puede manejar estos roles sin heredar sus permisos.
 GRANT inventory_manager, auditor, operador_almacen,
       usr_gestor_central, usr_gestor_norte, usr_gestor_regional, usr_cajero_norte
     TO db_admin WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 
--- ---------------------------------------------------------------------
--- 3. Denegar por defecto
--- ---------------------------------------------------------------------
--- PostgreSQL deja que cualquiera (PUBLIC) se conecte a una base nueva y
--- ejecute las funciones nuevas. Se quita todo eso.
--- current_database() permite correr el script en una base con otro nombre.
+-- Denegar por defecto -----------------------------------------------------
+
+-- PUBLIC puede conectarse a una base nueva y ejecutar funciones; se le quita todo.
+-- current_database() deja correr el script en una base con otro nombre.
 DO $$
 BEGIN
     EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
@@ -493,15 +423,12 @@ END $$;
 REVOKE ALL ON SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA inventario FROM PUBLIC;
 REVOKE ALL ON ALL ROUTINES IN SCHEMA inventario FROM PUBLIC;
--- también para las funciones y procedimientos que se creen después
+-- también para las rutinas que se creen después
 ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON ROUTINES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE db_admin REVOKE EXECUTE ON ROUTINES FROM PUBLIC;
 
--- ---------------------------------------------------------------------
--- 4. db_admin: control total de la estructura
--- ---------------------------------------------------------------------
--- Pasa a ser dueño del esquema y de todas sus tablas y vistas, así que
--- puede crear, modificar, borrar y dar o quitar permisos sobre ellas.
+-- db_admin: dueño del esquema, las tablas y la vista ----------------------
+
 ALTER SCHEMA inventario OWNER TO db_admin;
 
 DO $$
@@ -522,11 +449,9 @@ BEGIN
     EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO db_admin', current_database());
 END $$;
 
--- ---------------------------------------------------------------------
--- 5. Acceso a la base y al esquema para los demás roles
--- ---------------------------------------------------------------------
--- TEMPORARY permite crear tablas temporales, que usan los reportes.
--- El operador no ejecuta reportes, por eso no lo recibe.
+-- Acceso a la base y al esquema -------------------------------------------
+
+-- TEMPORARY es para las tablas temporales de los reportes; el operador no los usa
 DO $$
 BEGIN
     EXECUTE format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO inventory_manager, auditor',
@@ -535,58 +460,43 @@ BEGIN
 END $$;
 GRANT USAGE ON SCHEMA inventario TO inventory_manager, auditor, operador_almacen;
 
--- ---------------------------------------------------------------------
--- 6. inventory_manager
--- ---------------------------------------------------------------------
+-- inventory_manager -------------------------------------------------------
+
 GRANT SELECT ON categoria, subcategoria, proveedor, almacen TO inventory_manager;
--- productos y stock: leer, insertar y actualizar (lo que pide el enunciado)
 GRANT SELECT, INSERT, UPDATE ON producto, inventario TO inventory_manager;
--- las órdenes de compra solo se consultan (unidades pendientes del Reporte 1)
+-- las órdenes de compra solo se consultan (Reporte 1)
 GRANT SELECT ON orden_compra, orden_compra_detalle TO inventory_manager;
--- ventas, transferencias y bitácora: se registran, nunca se modifican
+-- ventas, transferencias y movimientos se registran, nunca se modifican
 GRANT SELECT, INSERT ON venta, venta_detalle, transferencia, movimiento_inventario
     TO inventory_manager;
 GRANT SELECT ON v_inventario_valorizado TO inventory_manager;
 
--- ---------------------------------------------------------------------
--- 7. auditor: solo lectura
--- ---------------------------------------------------------------------
+-- auditor -----------------------------------------------------------------
+
 GRANT SELECT ON categoria, subcategoria, proveedor, almacen, producto, inventario,
                 orden_compra, orden_compra_detalle, venta, venta_detalle,
                 transferencia, movimiento_inventario, v_inventario_valorizado
     TO auditor;
 
--- ---------------------------------------------------------------------
--- 8. operador_almacen: solo lo necesario para vender
--- ---------------------------------------------------------------------
--- Ve productos y existencias sin costos, registra la venta y su
--- movimiento, y solo puede cambiar la columna "cantidad" del stock.
+-- operador_almacen --------------------------------------------------------
+
+-- Ve productos sin el costo y solo puede cambiar la cantidad del stock
 GRANT SELECT ON categoria, subcategoria, almacen, inventario TO operador_almacen;
 GRANT SELECT (producto_id, sku, nombre, subcategoria_id, precio_venta)
     ON producto TO operador_almacen;
 GRANT UPDATE (cantidad) ON inventario TO operador_almacen;
 GRANT SELECT, INSERT ON venta, venta_detalle, movimiento_inventario TO operador_almacen;
 
--- Los permisos de EXECUTE sobre los reportes y las rutinas se otorgan en
--- los scripts donde se crean (05 y 06).
+-- El EXECUTE de reportes y rutinas se da en 05 y 06, donde se crean.
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 04. Seguridad a nivel de fila (RLS)
--- =====================================================================
--- Cada usuario operativo solo ve y modifica las filas de los almacenes
--- que tiene asignados en la tabla usuario_almacen. El filtro lo aplica
--- PostgreSQL solo, sin cambiar las consultas de la aplicación.
---   - inventory_manager y operador_almacen: solo sus almacenes.
---   - auditor: ve todo, pero solo lectura.
---   - db_admin: no lo limita el RLS (tiene BYPASSRLS).
--- =====================================================================
+-- 04_rls.sql
+-- Seguridad a nivel de fila: cada gestor y cajero solo ve y modifica las filas
+-- de sus almacenes. El auditor lee todo y db_admin no queda limitado (BYPASSRLS).
 
 SET search_path TO inventario;
 
--- Asignación de usuarios a almacenes. Un usuario puede tener más de un
--- almacén (por ejemplo un gerente regional).
+-- Almacenes asignados a cada usuario (un gestor regional puede tener varios)
 CREATE TABLE usuario_almacen (
     usuario     VARCHAR(63) NOT NULL,
     almacen_id  INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE CASCADE,
@@ -601,7 +511,7 @@ INSERT INTO usuario_almacen (usuario, almacen_id) VALUES
     ('usr_gestor_regional', 2),
     ('usr_cajero_norte',    2);
 
--- Cada usuario solo puede leer su propia asignación.
+-- Cada usuario solo lee su propia asignación
 GRANT SELECT ON usuario_almacen TO inventory_manager, operador_almacen;
 ALTER TABLE usuario_almacen ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usuario_almacen FORCE ROW LEVEL SECURITY;
@@ -609,13 +519,10 @@ CREATE POLICY pol_usuario_almacen_propio ON usuario_almacen
     FOR SELECT TO inventory_manager, operador_almacen
     USING (usuario = current_user);
 
--- ---------------------------------------------------------------------
--- Función de seguridad (predicado de las políticas)
--- ---------------------------------------------------------------------
--- Devuelve TRUE si el almacén está asignado al usuario de la sesión.
--- Todas las políticas por sucursal la usan, así la regla vive en un solo
--- lugar. Es SECURITY INVOKER (por defecto) para que current_user sea el
--- usuario que consulta y no el dueño de la función.
+-- Función de seguridad --------------------------------------------------
+
+-- TRUE si el almacén está asignado al usuario de la sesión. Todas las políticas
+-- por sucursal la usan. Es SECURITY INVOKER para que current_user sea quien consulta.
 CREATE FUNCTION fn_almacen_autorizado(p_almacen_id INT)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -631,11 +538,9 @@ ALTER FUNCTION fn_almacen_autorizado(INT) OWNER TO db_admin;
 REVOKE ALL ON FUNCTION fn_almacen_autorizado(INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION fn_almacen_autorizado(INT) TO inventory_manager, operador_almacen;
 
--- ---------------------------------------------------------------------
--- Activar RLS en las tablas operativas
--- ---------------------------------------------------------------------
--- FORCE hace que el RLS aplique incluso al dueño de la tabla; db_admin
--- igual queda libre porque tiene BYPASSRLS.
+-- RLS en las tablas operativas ------------------------------------------
+
+-- FORCE lo aplica también al dueño de la tabla
 ALTER TABLE inventario            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE movimiento_inventario ENABLE ROW LEVEL SECURITY;
 ALTER TABLE venta                 ENABLE ROW LEVEL SECURITY;
@@ -652,15 +557,11 @@ ALTER TABLE transferencia         FORCE ROW LEVEL SECURITY;
 ALTER TABLE orden_compra          FORCE ROW LEVEL SECURITY;
 ALTER TABLE orden_compra_detalle  FORCE ROW LEVEL SECURITY;
 
--- ---------------------------------------------------------------------
--- Políticas por sucursal
--- ---------------------------------------------------------------------
--- La condición es la misma en todas: el almacén de la fila tiene que
--- estar asignado al usuario de la sesión (fn_almacen_autorizado).
--- USING filtra lo que se puede leer, actualizar o borrar; WITH CHECK
--- impide insertar o dejar una fila en un almacén ajeno. En ventas,
--- movimientos y transferencias, WITH CHECK también exige que la columna
--- usuario sea el usuario real de la sesión (no se puede firmar por otro).
+-- Políticas por sucursal ------------------------------------------------
+
+-- USING filtra lo que se lee, actualiza o borra; WITH CHECK impide escribir en un
+-- almacén ajeno. En ventas, movimientos y transferencias tampoco se puede firmar
+-- con otro usuario.
 
 CREATE POLICY pol_inventario_sucursal ON inventario
     FOR ALL TO inventory_manager, operador_almacen
@@ -682,8 +583,7 @@ CREATE POLICY pol_orden_compra_sucursal ON orden_compra
     USING      (fn_almacen_autorizado(almacen_id))
     WITH CHECK (fn_almacen_autorizado(almacen_id));
 
--- Los detalles no tienen almacén propio: se ven si su cabecera se ve
--- (la consulta a la cabecera ya pasa por el RLS de esa tabla).
+-- Los detalles se ven si su cabecera se ve (la cabecera ya pasa por su RLS)
 CREATE POLICY pol_venta_detalle_sucursal ON venta_detalle
     FOR ALL TO inventory_manager, operador_almacen
     USING      (EXISTS (SELECT 1 FROM venta v WHERE v.venta_id = venta_detalle.venta_id))
@@ -694,8 +594,7 @@ CREATE POLICY pol_ocd_sucursal ON orden_compra_detalle
     USING      (EXISTS (SELECT 1 FROM orden_compra o WHERE o.orden_compra_id = orden_compra_detalle.orden_compra_id))
     WITH CHECK (EXISTS (SELECT 1 FROM orden_compra o WHERE o.orden_compra_id = orden_compra_detalle.orden_compra_id));
 
--- Una transferencia toca dos almacenes. Se puede ver si el usuario tiene
--- el origen o el destino, pero para registrarla necesita los dos.
+-- Una transferencia se ve con el origen o el destino, pero registrarla pide los dos
 CREATE POLICY pol_transferencia_ver ON transferencia
     FOR SELECT TO inventory_manager
     USING (fn_almacen_autorizado(almacen_origen_id)
@@ -707,9 +606,8 @@ CREATE POLICY pol_transferencia_registrar ON transferencia
             AND fn_almacen_autorizado(almacen_destino_id)
             AND usuario = current_user);
 
--- ---------------------------------------------------------------------
--- Auditor: lectura de todas las sucursales
--- ---------------------------------------------------------------------
+-- Auditor: lee todas las sucursales -------------------------------------
+
 CREATE POLICY pol_inventario_auditor    ON inventario            FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_movimiento_auditor    ON movimiento_inventario FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_venta_auditor         ON venta                 FOR SELECT TO auditor USING (true);
@@ -719,25 +617,14 @@ CREATE POLICY pol_orden_compra_auditor  ON orden_compra          FOR SELECT TO a
 CREATE POLICY pol_ocd_auditor           ON orden_compra_detalle  FOR SELECT TO auditor USING (true);
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 05. Reportería (procedimientos almacenados)
--- =====================================================================
--- En PostgreSQL un "stored procedure" que devuelve filas se escribe como
--- FUNCTION ... RETURNS TABLE y se invoca con SELECT * FROM funcion(...),
--- tal como aparece en los ejemplos del enunciado.
---
--- Las dos funciones son SECURITY INVOKER (el valor por defecto): se
--- ejecutan con los permisos de quien las llama, así que el RLS filtra
--- automáticamente las tablas que leen. Un gestor de la Bodega Norte solo
--- obtiene datos de su bodega aunque pase NULL como almacén.
--- =====================================================================
+-- 05_reportes.sql
+-- Los dos reportes. En PostgreSQL un procedimiento que devuelve filas es una
+-- FUNCTION ... RETURNS TABLE y se llama con SELECT * FROM, como en el enunciado.
+-- Son SECURITY INVOKER: el RLS filtra lo que leen según quien los ejecuta.
 
 SET search_path TO inventario;
 
--- ---------------------------------------------------------------------
--- Bitácora de reportes generados (trazabilidad gerencial)
--- ---------------------------------------------------------------------
+-- Bitácora de reportes generados ----------------------------------------
 CREATE TABLE bitacora_reporte (
     bitacora_id   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reporte       VARCHAR(60) NOT NULL,
@@ -751,11 +638,9 @@ ALTER TABLE bitacora_reporte OWNER TO db_admin;
 REVOKE ALL ON bitacora_reporte FROM PUBLIC;
 GRANT SELECT ON bitacora_reporte TO auditor;
 
--- El auditor es de solo lectura, así que no recibe INSERT sobre la
--- bitácora. El registro lo hace esta función SECURITY DEFINER, que corre
--- con los permisos de su dueño y solo sabe hacer un INSERT. El
--- search_path fijo (con pg_temp al final) evita que alguien la engañe
--- con una tabla temporal del mismo nombre.
+-- El auditor no tiene INSERT sobre la bitácora: registra a través de esta
+-- función SECURITY DEFINER, que solo hace un INSERT. El search_path fijo evita
+-- que la engañen con una tabla temporal del mismo nombre.
 CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT,
                                      p_filas INT, p_usuario TEXT)
 RETURNS VOID
@@ -772,27 +657,13 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
     TO inventory_manager, auditor;
 
 
--- =====================================================================
--- REPORTE 1: Balance de valoración de inventario con proyección de
--- reabastecimiento y costos
--- =====================================================================
--- Parámetros:
---   p_almacen_id     almacén a evaluar, o NULL para toda la empresa.
---   p_margen_alerta  % adicional sobre el mínimo para marcar productos
---                    "En riesgo" (opcional, 0 por defecto).
--- Estados de criticidad:
---   Agotado    sin unidades en el almacén.
---   Crítico    ni sumando lo pendiente de compra llega al mínimo
---              (requiere orden de compra urgente).
---   En riesgo  el stock actual está por debajo del mínimo más el margen,
---              pero lo pendiente alcanza para cubrir el mínimo.
---   Óptimo     el stock actual supera el mínimo más el margen.
--- Cantidad a pedir = stock óptimo - stock actual (fórmula del enunciado),
--- y presupuesto = cantidad a pedir x costo unitario.
--- Para apoyar la decisión de compra, el reporte también muestra el
--- consumo reciente del almacén: unidades vendidas y stock promedio
--- diario de los últimos 90 días (lo que pide el resultado de la prueba 4).
--- ---------------------------------------------------------------------
+-- Reporte 1: valoración de inventario y reabastecimiento -----------------
+-- p_almacen_id: almacén a evaluar, o NULL para toda la empresa.
+-- p_margen_alerta: % sobre el mínimo para marcar productos "En riesgo".
+-- Estados: Agotado (0 unidades), Crítico (ni con lo pendiente llega al mínimo),
+-- En riesgo (debajo del mínimo más el margen) y Óptimo.
+-- Cantidad a pedir = stock óptimo - stock actual, como dice el enunciado.
+-- Stock promedio y unidades de salida son de los últimos 90 días (prueba 4).
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
     p_margen_alerta NUMERIC(5,2)  DEFAULT 0
@@ -822,8 +693,7 @@ DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
     v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
 BEGIN
-    -- Validación de parámetros (fuera del bloque de excepciones para que
-    -- el mensaje llegue tal cual al usuario)
+    -- las validaciones van fuera del bloque EXCEPTION para que el mensaje llegue tal cual
     IF v_margen < 0 OR v_margen > 100 THEN
         RAISE EXCEPTION 'El margen de alerta (%) debe estar entre 0 y 100. Operación cancelada.', v_margen
             USING ERRCODE = 'invalid_parameter_value';
@@ -836,9 +706,7 @@ BEGIN
     END IF;
 
     BEGIN
-        -- Paso 1: existencias y unidades pendientes por producto y almacén.
-        -- La tabla inventario pasa por el RLS de quien ejecuta el reporte.
-        -- si el reporte ya se corrió en esta misma transacción, se borra la anterior
+        -- Paso 1: existencias y unidades pendientes (inventario pasa por el RLS)
         IF to_regclass('pg_temp.tmp_valoracion') IS NOT NULL THEN
             DROP TABLE tmp_valoracion;
         END IF;
@@ -873,7 +741,7 @@ BEGIN
         ) pend ON pend.almacen_id = i.almacen_id AND pend.producto_id = i.producto_id
         WHERE p_almacen_id IS NULL OR i.almacen_id = p_almacen_id;
 
-        -- Paso 2: estado de criticidad y prioridad de abastecimiento
+        -- Paso 2: estado y prioridad de compra
         UPDATE tmp_valoracion t
         SET estado = CASE
                 WHEN t.stock_actual = 0 THEN 'Agotado'
@@ -888,14 +756,11 @@ BEGIN
                 ELSE 4
             END;
 
-        -- Paso 3: cantidad exacta a pedir para llegar al stock óptimo
-        -- (si el stock ya supera el óptimo, no se pide nada)
+        -- Paso 3: cantidad a pedir (0 si ya supera el óptimo)
         UPDATE tmp_valoracion t
         SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual, 0);
 
-        -- Paso 4: consumo de los últimos 90 días en ese almacén: unidades
-        -- vendidas (sin transferencias) y promedio del saldo al cierre de
-        -- cada día
+        -- Paso 4: ventas (sin transferencias) y saldo promedio diario de los últimos 90 días
         UPDATE tmp_valoracion t
         SET unidades_salida = COALESCE((
                 SELECT SUM(m.cantidad)
@@ -919,7 +784,7 @@ BEGIN
                 ) saldo
             ), 0);
 
-        -- Paso 5: resultado con costos y valor total por almacén
+        -- Paso 5: resultado ordenado por prioridad
         RETURN QUERY
         SELECT t.almacen,
                t.sku,
@@ -949,24 +814,11 @@ END;
 $$;
 
 
--- =====================================================================
--- REPORTE 2: Auditoría de rotación de inventario y análisis de salidas
--- en un rango de fechas
--- =====================================================================
--- Parámetros: p_fecha_inicio, p_fecha_fin, p_categoria_id (NULL = todas).
--- Cálculos:
---   total_salidas_unidades   salidas a clientes del periodo (no cuenta
---                            las transferencias, que solo cambian de lugar
---                            la mercancía).
---   valor_total_salidas_usd  unidades x precio cobrado (o el precio de
---                            venta del producto si el movimiento viene de
---                            la carga inicial).
---   stock_promedio           promedio del stock al cierre de cada día.
---   promedio_diario_salidas  total de salidas / días del periodo.
---   dias_inventario_restante stock actual / promedio diario.
---   clasificacion_abc        según el % acumulado del valor de salidas:
---                            A hasta 80 %, B hasta 95 %, C el resto.
--- ---------------------------------------------------------------------
+-- Reporte 2: rotación de inventario en un rango de fechas ---------------
+-- Las salidas no cuentan transferencias (solo cambian la mercancía de lugar).
+-- Stock promedio = saldo promedio al cierre de cada día del periodo.
+-- ABC por % acumulado del valor de salidas: A hasta 80 %, B hasta 95 %, C el resto.
+-- La validación de fechas está en la línea 6 del cuerpo, como el error de la prueba 14.
 CREATE FUNCTION sp_reporte_rotacion_inventario(
     p_fecha_inicio  DATE,
     p_fecha_fin     DATE,
@@ -1006,9 +858,7 @@ BEGIN
     v_dias := p_fecha_fin - p_fecha_inicio + 1;
 
     BEGIN
-        -- Paso 1: productos de la categoría con su stock actual visible
-        -- (el RLS de inventario deja solo los almacenes del usuario)
-        -- si el reporte ya se corrió en esta misma transacción, se borra la anterior
+        -- Paso 1: productos de la categoría con su stock visible para el usuario
         IF to_regclass('pg_temp.tmp_rotacion') IS NOT NULL THEN
             DROP TABLE tmp_rotacion;
         END IF;
@@ -1029,7 +879,7 @@ BEGIN
         WHERE p_categoria_id IS NULL OR c.categoria_id = p_categoria_id
         GROUP BY p.producto_id, p.sku, p.nombre, c.nombre, p.precio_venta;
 
-        -- Paso 2: salidas a clientes dentro del rango de fechas
+        -- Paso 2: salidas del periodo, al precio cobrado o al de venta en la carga inicial
         UPDATE tmp_rotacion t
         SET salidas       = COALESCE(s.unidades, 0),
             valor_salidas = COALESCE(s.valor, 0)
@@ -1049,7 +899,7 @@ BEGIN
         ) s
         WHERE s.producto_id = t.producto_id;
 
-        -- Paso 3: stock promedio = promedio del saldo al cierre de cada día
+        -- Paso 3: stock promedio
         UPDATE tmp_rotacion t
         SET stock_promedio = COALESCE((
             SELECT AVG(saldo.cantidad)
@@ -1063,7 +913,7 @@ BEGIN
             ) saldo
         ), 0);
 
-        -- Paso 4: métricas derivadas y clasificación ABC
+        -- Paso 4: promedio diario, días restantes y clase ABC
         RETURN QUERY
         WITH abc AS (
             SELECT t.*,
@@ -1093,7 +943,7 @@ BEGIN
 
         GET DIAGNOSTICS v_filas = ROW_COUNT;
 
-        -- Paso 5: dejar constancia en la bitácora
+        -- Paso 5: bitácora
         PERFORM fn_registrar_reporte(
             'sp_reporte_rotacion_inventario',
             format('inicio=%s, fin=%s, categoria=%s', p_fecha_inicio, p_fecha_fin,
@@ -1110,11 +960,8 @@ END;
 $$;
 
 
--- ---------------------------------------------------------------------
--- Permisos de ejecución (RBAC)
--- ---------------------------------------------------------------------
--- Reporte 1: maneja costos y presupuestos, solo gerencia y administración.
--- Reporte 2: además lo puede ejecutar el auditor.
+-- Permisos de ejecución -------------------------------------------------
+-- El Reporte 1 maneja costos: solo gestor y administrador. El Reporte 2 también el auditor.
 ALTER FUNCTION sp_reporte_valoracion_reabastecimiento(INT, NUMERIC) OWNER TO db_admin;
 ALTER FUNCTION sp_reporte_rotacion_inventario(DATE, DATE, INT)       OWNER TO db_admin;
 
@@ -1125,38 +972,17 @@ GRANT EXECUTE ON FUNCTION sp_reporte_valoracion_reabastecimiento(INT, NUMERIC) T
 GRANT EXECUTE ON FUNCTION sp_reporte_rotacion_inventario(DATE, DATE, INT)       TO inventory_manager, auditor;
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 06. Rutinas transaccionales (venta y transferencia)
--- =====================================================================
--- Las dos rutinas son PROCEDURE y se invocan con CALL dentro de un
--- bloque BEGIN ... COMMIT (o ROLLBACK), como en las pruebas del
--- enunciado. Por eso no hacen COMMIT por su cuenta: la transacción la
--- abre y la cierra quien las llama.
---
--- El cuerpo de cada rutina está dentro de un bloque BEGIN ... EXCEPTION
--- (el TRY...CATCH de PostgreSQL). Si cualquier paso falla, PostgreSQL
--- deshace todo lo que se hizo dentro del bloque y la rutina vuelve a
--- lanzar el error, así la transacción de quien llamó también queda
--- cancelada y solo puede terminar en ROLLBACK.
---
--- Son SECURITY INVOKER (el valor por defecto): corren con los permisos
--- de quien las llama, así que el RLS decide sobre qué almacenes pueden
--- actuar.
--- =====================================================================
+-- 06_transacciones.sql
+-- Venta y transferencia. Se llaman con CALL dentro de BEGIN ... COMMIT, así que
+-- no hacen COMMIT por su cuenta. Si un paso falla, el bloque EXCEPTION deshace
+-- todo y relanza el error para que la transacción termine en ROLLBACK.
+-- Son SECURITY INVOKER: el RLS decide en qué almacenes pueden actuar.
 
 SET search_path TO inventario;
 
--- =====================================================================
--- RUTINA 1: Procesamiento de venta y despacho de inventario (checkout)
--- =====================================================================
--- Parámetros:
---   p_almacen_id   almacén que despacha el pedido.
---   p_skus         productos del pedido, por SKU.
---   p_cantidades   unidades de cada producto, en el mismo orden.
---   p_venta_id     (salida) número de la venta registrada.
+-- Rutina 1: venta (checkout) --------------------------------------------
+-- p_skus y p_cantidades van en el mismo orden; p_venta_id devuelve el número de venta.
 -- Ejemplo: CALL sp_procesar_venta(2, ARRAY['ACC-301', 'ACC-302'], ARRAY[2, 1]);
--- ---------------------------------------------------------------------
 CREATE PROCEDURE sp_procesar_venta(
     p_almacen_id    INT,
     p_skus          VARCHAR[],
@@ -1171,7 +997,7 @@ DECLARE
     v_disponible  INT;
     v_filas       INT;
 BEGIN
-    -- Validación de los parámetros (todavía no se ha tocado ningún dato)
+    -- validación de parámetros, antes de tocar datos
     IF p_almacen_id IS NULL OR p_skus IS NULL OR p_cantidades IS NULL THEN
         RAISE EXCEPTION 'El almacén, los productos y las cantidades son obligatorios.';
     END IF;
@@ -1187,11 +1013,9 @@ BEGIN
     END IF;
 
     BEGIN
-        -- Paso 1: validación previa del stock, producto por producto.
-        -- FOR UPDATE bloquea la fila del inventario hasta el final de la
-        -- transacción, para que otra venta no gaste esas mismas unidades
-        -- mientras tanto. Las filas se recorren por producto_id para que
-        -- dos ventas simultáneas las bloqueen siempre en el mismo orden.
+        -- Paso 1: revisar el stock de cada producto. FOR UPDATE bloquea la fila para
+        -- que otra venta no gaste las mismas unidades; el orden por producto_id evita
+        -- que dos ventas se bloqueen entre sí.
         FOR v_linea IN
             SELECT l.sku, l.cantidad, p.producto_id
             FROM unnest(p_skus, p_cantidades) AS l(sku, cantidad)
@@ -1202,8 +1026,7 @@ BEGIN
                 RAISE EXCEPTION 'El producto % no existe.', v_linea.sku;
             END IF;
 
-            -- Si el almacén no es del usuario, el RLS oculta la fila y
-            -- la consulta no encuentra nada.
+            -- si el almacén no es del usuario, el RLS oculta la fila
             SELECT i.cantidad INTO v_disponible
             FROM inventario i
             WHERE i.producto_id = v_linea.producto_id
@@ -1220,19 +1043,18 @@ BEGIN
             END IF;
         END LOOP;
 
-        -- Paso 2: cabecera de la venta (fecha y usuario por defecto)
+        -- Paso 2: cabecera (fecha y usuario por defecto)
         INSERT INTO venta (almacen_id)
         VALUES (p_almacen_id)
         RETURNING venta_id INTO p_venta_id;
 
-        -- Paso 3: detalle, con el precio de venta vigente de cada producto
+        -- Paso 3: detalle con el precio vigente
         INSERT INTO venta_detalle (venta_id, producto_id, cantidad, precio_unitario)
         SELECT p_venta_id, p.producto_id, l.cantidad, p.precio_venta
         FROM unnest(p_skus, p_cantidades) AS l(sku, cantidad)
         JOIN producto p ON p.sku = l.sku;
 
-        -- Paso 4: descuento de existencias. Si alguna fila no se pudiera
-        -- actualizar, la venta no debe quedar a medias.
+        -- Paso 4: descontar existencias; si falta alguna fila, se cancela todo
         UPDATE inventario i
         SET cantidad = i.cantidad - d.cantidad
         FROM venta_detalle d
@@ -1246,7 +1068,7 @@ BEGIN
                 v_filas, cardinality(p_skus);
         END IF;
 
-        -- Paso 5: un movimiento SALIDA por cada producto vendido
+        -- Paso 5: un movimiento SALIDA por producto
         INSERT INTO movimiento_inventario (producto_id, almacen_id, tipo, cantidad, venta_id)
         SELECT d.producto_id, p_almacen_id, 'SALIDA', d.cantidad, p_venta_id
         FROM venta_detalle d
@@ -1256,8 +1078,7 @@ BEGIN
             p_venta_id, p_almacen_id, cardinality(p_skus);
     EXCEPTION
         WHEN OTHERS THEN
-            -- Lo hecho dentro del bloque ya se deshizo; se relanza el
-            -- error para que la transacción completa termine en ROLLBACK.
+            -- lo hecho en el bloque ya se deshizo; se relanza el error
             RAISE EXCEPTION 'Venta cancelada, no se guardó ningún cambio: %', SQLERRM
                 USING ERRCODE = SQLSTATE;
     END;
@@ -1271,21 +1092,10 @@ GRANT EXECUTE ON PROCEDURE sp_procesar_venta(INT, VARCHAR[], INT[], INT)
     TO inventory_manager, operador_almacen;
 
 
--- =====================================================================
--- RUTINA 2: Transferencia de inventario entre almacenes
--- =====================================================================
--- Parámetros:
---   p_almacen_origen_id   almacén que envía.
---   p_almacen_destino_id  almacén que recibe.
---   p_sku                 producto que se traslada.
---   p_cantidad            unidades a trasladar.
---   p_transferencia_id    (salida) número de la transferencia registrada.
+-- Rutina 2: transferencia entre almacenes -------------------------------
+-- El usuario necesita los dos almacenes: si solo tiene uno, el RLS rechaza el
+-- registro y se cancela todo. p_transferencia_id devuelve el número.
 -- Ejemplo: CALL sp_transferir_inventario(1, 2, 'ELE-101', 5);
---
--- El usuario necesita autoridad sobre los dos almacenes. El RLS lo
--- revisa al registrar la transferencia: si solo tiene uno de los dos,
--- el INSERT se rechaza y la rutina se cancela entera.
--- ---------------------------------------------------------------------
 CREATE PROCEDURE sp_transferir_inventario(
     p_almacen_origen_id   INT,
     p_almacen_destino_id  INT,
@@ -1300,7 +1110,7 @@ DECLARE
     v_producto_id  INT;
     v_disponible   INT;
 BEGIN
-    -- Validación de los parámetros
+    -- validación de parámetros
     IF p_almacen_origen_id IS NULL OR p_almacen_destino_id IS NULL
        OR p_sku IS NULL OR p_cantidad IS NULL THEN
         RAISE EXCEPTION 'El origen, el destino, el producto y la cantidad son obligatorios.';
@@ -1321,9 +1131,8 @@ BEGIN
     END IF;
 
     BEGIN
-        -- Paso 1: validación de origen. Se bloquean las filas de los dos
-        -- almacenes, siempre en orden de ID, para que dos traslados
-        -- opuestos (1→2 y 2→1) no se queden esperando uno al otro.
+        -- Paso 1: revisar el origen. Se bloquean las dos filas en orden de ID para
+        -- que dos traslados opuestos no se queden esperando uno al otro.
         PERFORM 1
         FROM inventario
         WHERE producto_id = v_producto_id
@@ -1345,8 +1154,7 @@ BEGIN
                 p_sku, p_almacen_origen_id, v_disponible, p_cantidad;
         END IF;
 
-        -- Paso 2: registro de la transferencia (fecha y usuario por
-        -- defecto). Aquí actúa la política pol_transferencia_registrar.
+        -- Paso 2: registro (aquí actúa pol_transferencia_registrar)
         INSERT INTO transferencia (almacen_origen_id, almacen_destino_id, producto_id, cantidad)
         VALUES (p_almacen_origen_id, p_almacen_destino_id, v_producto_id, p_cantidad)
         RETURNING transferencia_id INTO p_transferencia_id;
@@ -1357,14 +1165,13 @@ BEGIN
         WHERE producto_id = v_producto_id
           AND almacen_id  = p_almacen_origen_id;
 
-        -- Paso 4: entrada en el destino. Si el producto todavía no existe
-        -- en ese almacén, se crea la fila con las unidades recibidas.
+        -- Paso 4: entrada en el destino; si el producto no estaba ahí, se crea la fila
         INSERT INTO inventario (producto_id, almacen_id, cantidad)
         VALUES (v_producto_id, p_almacen_destino_id, p_cantidad)
         ON CONFLICT (producto_id, almacen_id)
         DO UPDATE SET cantidad = inventario.cantidad + EXCLUDED.cantidad;
 
-        -- Paso 5: doble movimiento, salida en el origen y entrada en el destino
+        -- Paso 5: doble movimiento
         INSERT INTO movimiento_inventario (producto_id, almacen_id, tipo, cantidad, transferencia_id)
         VALUES (v_producto_id, p_almacen_origen_id,  'SALIDA',  p_cantidad, p_transferencia_id),
                (v_producto_id, p_almacen_destino_id, 'ENTRADA', p_cantidad, p_transferencia_id);
@@ -1381,7 +1188,7 @@ $$;
 
 ALTER PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT) OWNER TO db_admin;
 REVOKE ALL ON PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT) FROM PUBLIC;
--- solo el gestor de inventario (y db_admin, que es el dueño)
+-- solo el gestor (db_admin ya puede por ser el dueño)
 GRANT EXECUTE ON PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT)
     TO inventory_manager;
 
@@ -1389,41 +1196,22 @@ GRANT EXECUTE ON PROCEDURE sp_transferir_inventario(INT, INT, VARCHAR, INT, INT)
 COMMIT;   -- fin de la configuración (secciones 1 a 6)
 
 
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 07. Pruebas funcionales 1 a 15
--- =====================================================================
--- Se ejecuta conectado como postgres, sobre la base recién cargada con
--- los scripts 01 a 06. Cada prueba cambia al rol que le corresponde con
--- SET ROLE e imprime su número con RAISE NOTICE antes de la llamada. El
--- NOTICE muestra también current_user, para que se vea con qué usuario
--- corre cada prueba.
---
--- Usuarios de prueba (creados en 03_rbac.sql):
---   db_admin            rol de administración
---   usr_gestor_norte    miembro de inventory_manager, asignado solo a la
---                       Bodega Norte (ID 2)
---   usr_cajero_norte    miembro de operador_almacen (prueba 10)
---   auditor             rol de auditoría
---
--- En las pruebas 2, 3, 6, 10, 11, 14 y 15 el resultado esperado es un
--- error. La instrucción que debe fallar va dentro de un bloque DO con
--- EXCEPTION, que imprime el mensaje del motor como "ERROR obtenido: ...".
--- Así el script no se detiene en el primer error esperado y llega hasta
--- la prueba 15, tanto en psql como en pgAdmin.
--- =====================================================================
+-- 07_pruebas.sql
+-- Pruebas 1 a 15. Cada una cambia a su rol con SET ROLE e imprime su número
+-- con RAISE NOTICE antes de la llamada. Cuando lo esperado es un error, la
+-- instrucción va en un bloque DO que lo atrapa y lo imprime; así el script
+-- no se detiene y llega a la prueba 15 en psql y en pgAdmin.
+-- Usuarios: db_admin, usr_gestor_norte (inventory_manager, solo Bodega Norte),
+-- usr_cajero_norte (operador_almacen) y auditor.
 
 SET search_path TO inventario;
 
 
--- =====================================================================
+-- =========================================================================
 -- i. Rol db_admin
--- =====================================================================
+-- =========================================================================
 
--- ---------------------------------------------------------------------
--- Prueba 1: control total del administrador sobre la estructura, los
--- usuarios, los privilegios y los reportes
--- ---------------------------------------------------------------------
+-- Prueba 1: el administrador controla estructura, usuarios, permisos y reportes ---
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 1 (%): el administrador crea objetos, asigna privilegios y consulta reportes', current_user; END $$;
 
@@ -1436,7 +1224,7 @@ CREATE TABLE prueba_admin (prueba_id INT PRIMARY KEY, descripcion VARCHAR(50));
 GRANT SELECT ON prueba_admin TO auditor;
 REVOKE SELECT ON prueba_admin FROM auditor;
 
--- sin restricciones de RLS: ve las existencias de los dos almacenes
+-- sin RLS: ve los dos almacenes
 SELECT a.nombre AS almacen, count(*) AS productos, sum(i.cantidad) AS unidades
 FROM inventario i JOIN almacen a USING (almacen_id)
 GROUP BY a.nombre ORDER BY a.nombre;
@@ -1452,10 +1240,7 @@ DROP TABLE prueba_admin;
 DROP ROLE usr_prueba_admin;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 2: el gestor de inventario no puede crear usuarios ni cambiar
--- la estructura
--- ---------------------------------------------------------------------
+-- Prueba 2: el gestor no puede crear usuarios ni cambiar la estructura ----
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 2 (%): el gestor de inventario intenta crear un usuario y modificar el esquema', current_user; END $$;
 
@@ -1474,10 +1259,7 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 3: una venta que supera las existencias se revierte completa,
--- aunque la ejecute el administrador
--- ---------------------------------------------------------------------
+-- Prueba 3: una venta sin stock suficiente se revierte completa, aun con db_admin ---
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 3 (%): venta de 3 productos donde el tercero supera la existencia física', current_user; END $$;
 
@@ -1490,7 +1272,7 @@ ORDER BY p.sku;
 BEGIN;
 DO $$
 DECLARE
-    v_venta_id INT;   -- recibe el parámetro de salida del procedimiento
+    v_venta_id INT;   -- recibe el parámetro de salida
 BEGIN
     CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50], v_venta_id);  -- debe fallar
 EXCEPTION WHEN OTHERS THEN
@@ -1498,7 +1280,7 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 ROLLBACK;
 
--- existencias después: no cambió nada y no quedó ninguna venta
+-- después: el stock sigue igual y no hay ventas
 SELECT p.sku, i.cantidad
 FROM inventario i JOIN producto p USING (producto_id)
 WHERE i.almacen_id = 1 AND p.sku IN ('ELE-101', 'ELE-105', 'OFF-201')
@@ -1506,19 +1288,14 @@ ORDER BY p.sku;
 SELECT count(*) AS ventas_registradas FROM venta;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 4: reporte de valoración y presupuesto de compra del Almacén
--- Central con un margen de alerta del 10 %
--- ---------------------------------------------------------------------
+-- Prueba 4: reporte de valoración del Almacén Central con margen de 10 % ---
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 4 (%): reporte de valoración y reabastecimiento del almacén 1 con margen de 10 %%', current_user; END $$;
 
 SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 5: transferencia de 5 unidades del almacén 1 al almacén 2
--- ---------------------------------------------------------------------
+-- Prueba 5: transferencia de 5 unidades del almacén 1 al 2 ----------------
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 5 (%): transferencia de 5 unidades de ELE-101 del almacén 1 al almacén 2', current_user; END $$;
 
@@ -1541,9 +1318,7 @@ WHERE m.transferencia_id IS NOT NULL
 ORDER BY m.movimiento_id;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 6: transferencia de 5000 unidades (más de lo que hay)
--- ---------------------------------------------------------------------
+-- Prueba 6: transferencia de 5000 unidades (más de lo que hay) ------------
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 6 (%): intento de transferir 5000 unidades de ELE-101 del almacén 1 al almacén 2', current_user; END $$;
 
@@ -1559,7 +1334,7 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 ROLLBACK;
 
--- los dos almacenes quedan igual que después de la prueba 5
+-- los dos almacenes quedan como después de la prueba 5
 SELECT a.nombre AS almacen, i.cantidad
 FROM inventario i JOIN almacen a USING (almacen_id)
 WHERE i.producto_id = (SELECT producto_id FROM producto WHERE sku = 'ELE-101')
@@ -1568,13 +1343,11 @@ SELECT count(*) AS transferencias_registradas FROM transferencia;
 RESET ROLE;
 
 
--- =====================================================================
+-- =========================================================================
 -- ii. Rol inventory_manager
--- =====================================================================
+-- =========================================================================
 
--- ---------------------------------------------------------------------
--- Prueba 7: el RLS solo deja ver las existencias de la sucursal asignada
--- ---------------------------------------------------------------------
+-- Prueba 7: el RLS solo muestra las existencias de la sucursal asignada ---
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 7 (%): consulta de existencias de un gestor asignado al Almacén Norte (ID 2)', current_user; END $$;
 
@@ -1584,9 +1357,7 @@ FROM inventario i JOIN producto p USING (producto_id)
 ORDER BY i.almacen_id, p.sku;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 8: el gestor no puede ver ni modificar registros de otra bodega
--- ---------------------------------------------------------------------
+-- Prueba 8: el gestor no ve ni modifica otra bodega -----------------------
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 8 (%): el gestor del Almacén Norte intenta consultar y actualizar el Almacén Central (ID 1)', current_user; END $$;
 
@@ -1594,9 +1365,7 @@ SELECT * FROM inventario WHERE almacen_id = 1;             -- 0 filas
 UPDATE inventario SET cantidad = 0 WHERE almacen_id = 1;   -- UPDATE 0
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 9: venta de 2 unidades en la sucursal del gestor
--- ---------------------------------------------------------------------
+-- Prueba 9: venta de 2 unidades en la sucursal del gestor -----------------
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 9 (%): venta de 2 unidades de ACC-301 en el almacén 2', current_user; END $$;
 
@@ -1615,12 +1384,9 @@ FROM movimiento_inventario m
 WHERE m.venta_id IS NOT NULL;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 10: un rol operativo no puede ejecutar los reportes
--- ---------------------------------------------------------------------
--- El enunciado también dice que inventory_manager sí puede usar los
--- reportes de gestión. Por eso esta prueba corre con operador_almacen,
--- el rol operativo de los cajeros (decisión D3 del informe).
+-- Prueba 10: un rol operativo no puede ejecutar los reportes --------------
+-- Corre con el cajero (operador_almacen): el enunciado da a inventory_manager
+-- acceso a los reportes (decisión D3 del informe).
 SET ROLE usr_cajero_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 10 (%): un rol operativo sin permisos analíticos intenta ejecutar el reporte de valoración', current_user; END $$;
 
@@ -1633,13 +1399,11 @@ END $$;
 RESET ROLE;
 
 
--- =====================================================================
+-- =========================================================================
 -- iii. Rol auditor
--- =====================================================================
+-- =========================================================================
 
--- ---------------------------------------------------------------------
--- Prueba 11: el auditor no puede insertar en la tabla de productos
--- ---------------------------------------------------------------------
+-- Prueba 11: el auditor no puede insertar productos -----------------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 11 (%): el auditor intenta insertar un producto', current_user; END $$;
 
@@ -1652,19 +1416,17 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 12: el auditor consulta el historial de movimientos
--- ---------------------------------------------------------------------
+-- Prueba 12: el auditor consulta los movimientos --------------------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 12 (%): consulta de los movimientos de inventario', current_user; END $$;
 
--- resumen por almacén y tipo (ve las dos sucursales)
+-- resumen por almacén y tipo
 SELECT a.nombre AS almacen, m.tipo, count(*) AS movimientos, sum(m.cantidad) AS unidades
 FROM movimiento_inventario m JOIN almacen a USING (almacen_id)
 GROUP BY a.nombre, m.tipo
 ORDER BY a.nombre, m.tipo;
 
--- los últimos movimientos, incluidos los de las pruebas 5 y 9
+-- últimos movimientos (incluye los de las pruebas 5 y 9)
 SELECT m.movimiento_id, m.fecha, a.nombre AS almacen, p.sku, m.tipo, m.cantidad,
        m.usuario, m.venta_id, m.transferencia_id
 FROM movimiento_inventario m
@@ -1674,23 +1436,18 @@ ORDER BY m.movimiento_id DESC
 LIMIT 5;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 13: el auditor ejecuta el reporte de rotación
--- ---------------------------------------------------------------------
+-- Prueba 13: el auditor ejecuta el reporte de rotación --------------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 13 (%): reporte de rotación de Electrónica en el primer trimestre de 2026', current_user; END $$;
 
 SELECT * FROM sp_reporte_rotacion_inventario('2026-01-01'::DATE, '2026-03-31'::DATE, 2);
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 14: el reporte de rotación rechaza un rango de fechas ilógico
--- ---------------------------------------------------------------------
+-- Prueba 14: el reporte de rotación rechaza fechas al revés ---------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 14 (%): reporte de rotación con la fecha de inicio posterior a la fecha fin', current_user; END $$;
 
--- Se imprime también la primera línea del CONTEXT, donde PostgreSQL
--- indica la función y la línea del RAISE.
+-- también se imprime la línea del CONTEXT con la función y el número de línea
 DO $$
 DECLARE
     v_contexto TEXT;
@@ -1703,10 +1460,7 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 RESET ROLE;
 
--- ---------------------------------------------------------------------
--- Prueba 15: el auditor no puede ejecutar rutinas de venta ni de
--- transferencia
--- ---------------------------------------------------------------------
+-- Prueba 15: el auditor no puede vender ni transferir ---------------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 15 (%): el auditor intenta procesar una venta y una transferencia', current_user; END $$;
 

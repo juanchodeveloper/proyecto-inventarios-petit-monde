@@ -1,15 +1,6 @@
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 01. Esquema normalizado (FNBC)
--- Motor: PostgreSQL 18. Se ejecuta conectado a la base del proyecto
--- (por ejemplo, petit_monde).
--- =====================================================================
--- Todas las tablas viven en el esquema "inventario" para poder dar y
--- quitar permisos a nivel de esquema en la fase de RBAC.
--- Los montos se guardan como NUMERIC(12,2) (sin el signo $) y las fechas
--- de eventos como TIMESTAMPTZ. Los valores que se pueden calcular
--- (valor total del stock, estado del stock, última entrada) no se guardan.
--- =====================================================================
+-- 01_esquema.sql
+-- Esquema normalizado (FNBC) de Petit Monde. Montos en NUMERIC(12,2) y fechas
+-- en TIMESTAMPTZ; lo que se puede calcular (valor y estado del stock) no se guarda.
 
 SET client_min_messages = warning;   -- oculta los avisos del DROP ... CASCADE
 DROP SCHEMA IF EXISTS inventario CASCADE;
@@ -17,18 +8,14 @@ RESET client_min_messages;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
 
--- ---------------------------------------------------------------------
--- Catálogos
--- ---------------------------------------------------------------------
+-- Catálogos -------------------------------------------------------------
 
 CREATE TABLE categoria (
     categoria_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre        VARCHAR(60) NOT NULL UNIQUE
 );
 
--- La subcategoría depende de su categoría: "Periféricos" existe en
--- Electrónica y en Accesorios, por eso el nombre es único solo dentro
--- de cada categoría.
+-- "Periféricos" existe en dos categorías: el nombre es único dentro de cada una
 CREATE TABLE subcategoria (
     subcategoria_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     categoria_id     INT NOT NULL REFERENCES categoria (categoria_id) ON DELETE RESTRICT,
@@ -44,8 +31,7 @@ CREATE TABLE proveedor (
     pais          VARCHAR(60)  NOT NULL
 );
 
--- La "ubicación" del anexo (ej. "Cartago, Costa Rica") se separa en
--- ciudad y país para que cada columna tenga un solo valor (1FN).
+-- La ubicación del anexo ("Cartago, Costa Rica") se separa en ciudad y país (1FN)
 CREATE TABLE almacen (
     almacen_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre      VARCHAR(60) NOT NULL UNIQUE,
@@ -66,13 +52,10 @@ CREATE TABLE producto (
 CREATE INDEX ix_producto_subcategoria ON producto (subcategoria_id);
 CREATE INDEX ix_producto_proveedor    ON producto (proveedor_id);
 
--- ---------------------------------------------------------------------
--- Existencias por producto y almacén
--- ---------------------------------------------------------------------
--- Una fila por cada producto en cada almacén. La clave es compuesta
--- (producto, almacén). El pasillo y el estante pueden quedar vacíos
--- cuando un producto llega a un almacén por transferencia y aún no se
--- ha ubicado.
+-- Existencias -----------------------------------------------------------
+
+-- Una fila por producto y almacén. Pasillo y estante quedan vacíos si el
+-- producto llegó por transferencia y todavía no se ha ubicado.
 CREATE TABLE inventario (
     producto_id   INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
     almacen_id    INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -86,9 +69,8 @@ CREATE TABLE inventario (
 );
 CREATE INDEX ix_inventario_almacen ON inventario (almacen_id);
 
--- ---------------------------------------------------------------------
--- Órdenes de compra (para las "unidades pendientes" del Reporte 1)
--- ---------------------------------------------------------------------
+-- Órdenes de compra (unidades pendientes del Reporte 1) -----------------
+
 CREATE TABLE orden_compra (
     orden_compra_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     proveedor_id     INT  NOT NULL REFERENCES proveedor (proveedor_id) ON DELETE RESTRICT,
@@ -108,10 +90,9 @@ CREATE TABLE orden_compra_detalle (
 );
 CREATE INDEX ix_ocd_producto ON orden_compra_detalle (producto_id);
 
--- ---------------------------------------------------------------------
--- Ventas (Rutina 1: checkout)
--- ---------------------------------------------------------------------
--- El total de la venta no se guarda: se calcula sumando el detalle.
+-- Ventas (Rutina 1) -----------------------------------------------------
+
+-- El total no se guarda: sale de sumar el detalle
 CREATE TABLE venta (
     venta_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     almacen_id  INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -120,9 +101,7 @@ CREATE TABLE venta (
 );
 CREATE INDEX ix_venta_almacen ON venta (almacen_id);
 
--- precio_unitario guarda el precio cobrado en ese momento; no es un dato
--- repetido del producto, porque el precio del producto puede cambiar
--- después y la venta debe conservar lo que realmente se cobró.
+-- precio_unitario es el precio cobrado ese día; el del producto puede cambiar después
 CREATE TABLE venta_detalle (
     venta_id         INT NOT NULL REFERENCES venta (venta_id) ON DELETE CASCADE,
     producto_id      INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
@@ -132,9 +111,8 @@ CREATE TABLE venta_detalle (
 );
 CREATE INDEX ix_venta_detalle_producto ON venta_detalle (producto_id);
 
--- ---------------------------------------------------------------------
--- Transferencias entre almacenes (Rutina 2)
--- ---------------------------------------------------------------------
+-- Transferencias entre almacenes (Rutina 2) -----------------------------
+
 CREATE TABLE transferencia (
     transferencia_id    INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     almacen_origen_id   INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE RESTRICT,
@@ -149,13 +127,10 @@ CREATE INDEX ix_transferencia_origen   ON transferencia (almacen_origen_id);
 CREATE INDEX ix_transferencia_destino  ON transferencia (almacen_destino_id);
 CREATE INDEX ix_transferencia_producto ON transferencia (producto_id);
 
--- ---------------------------------------------------------------------
--- Movimientos de inventario (bitácora de entradas y salidas)
--- ---------------------------------------------------------------------
--- Cada cambio de existencias deja una fila aquí. Si el movimiento viene
--- de una venta o de una transferencia, se guarda la referencia (como
--- máximo una de las dos). Los movimientos de la carga inicial no tienen
--- referencia.
+-- Movimientos de inventario ---------------------------------------------
+
+-- Cada cambio de existencias deja una fila. Puede venir de una venta o de una
+-- transferencia, nunca de las dos; la carga inicial no tiene referencia.
 CREATE TABLE movimiento_inventario (
     movimiento_id     BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     producto_id       INT NOT NULL REFERENCES producto (producto_id) ON DELETE RESTRICT,
@@ -168,19 +143,16 @@ CREATE TABLE movimiento_inventario (
     transferencia_id  INT REFERENCES transferencia (transferencia_id) ON DELETE RESTRICT,
     CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1)
 );
--- los reportes filtran por producto o almacén y por rango de fechas
+-- los reportes filtran por producto o almacén y por fecha
 CREATE INDEX ix_movimiento_producto_fecha ON movimiento_inventario (producto_id, fecha);
 CREATE INDEX ix_movimiento_almacen_fecha  ON movimiento_inventario (almacen_id, fecha);
 CREATE INDEX ix_movimiento_venta          ON movimiento_inventario (venta_id);
 CREATE INDEX ix_movimiento_transferencia  ON movimiento_inventario (transferencia_id);
 
--- ---------------------------------------------------------------------
--- Vista de consulta
--- ---------------------------------------------------------------------
--- Muestra el inventario como lo veía el cliente en su tabla plana, pero
--- calculando en el momento el valor total y el estado del stock.
--- security_invoker = true hace que la vista se consulte con los permisos
--- y las políticas RLS de quien la usa, no con las del dueño de la vista.
+-- Vista -----------------------------------------------------------------
+
+-- El inventario como en la tabla del anexo, con valor y estado calculados.
+-- security_invoker hace que respete el RLS de quien la consulta.
 CREATE VIEW v_inventario_valorizado WITH (security_invoker = true) AS
 SELECT i.almacen_id,
        a.nombre                         AS almacen,

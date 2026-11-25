@@ -1,22 +1,11 @@
--- =====================================================================
--- Proyecto III - Inventarios de Petit Monde
--- 05. Reportería (procedimientos almacenados)
--- =====================================================================
--- En PostgreSQL un "stored procedure" que devuelve filas se escribe como
--- FUNCTION ... RETURNS TABLE y se invoca con SELECT * FROM funcion(...),
--- tal como aparece en los ejemplos del enunciado.
---
--- Las dos funciones son SECURITY INVOKER (el valor por defecto): se
--- ejecutan con los permisos de quien las llama, así que el RLS filtra
--- automáticamente las tablas que leen. Un gestor de la Bodega Norte solo
--- obtiene datos de su bodega aunque pase NULL como almacén.
--- =====================================================================
+-- 05_reportes.sql
+-- Los dos reportes. En PostgreSQL un procedimiento que devuelve filas es una
+-- FUNCTION ... RETURNS TABLE y se llama con SELECT * FROM, como en el enunciado.
+-- Son SECURITY INVOKER: el RLS filtra lo que leen según quien los ejecuta.
 
 SET search_path TO inventario;
 
--- ---------------------------------------------------------------------
--- Bitácora de reportes generados (trazabilidad gerencial)
--- ---------------------------------------------------------------------
+-- Bitácora de reportes generados ----------------------------------------
 CREATE TABLE bitacora_reporte (
     bitacora_id   BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reporte       VARCHAR(60) NOT NULL,
@@ -30,11 +19,9 @@ ALTER TABLE bitacora_reporte OWNER TO db_admin;
 REVOKE ALL ON bitacora_reporte FROM PUBLIC;
 GRANT SELECT ON bitacora_reporte TO auditor;
 
--- El auditor es de solo lectura, así que no recibe INSERT sobre la
--- bitácora. El registro lo hace esta función SECURITY DEFINER, que corre
--- con los permisos de su dueño y solo sabe hacer un INSERT. El
--- search_path fijo (con pg_temp al final) evita que alguien la engañe
--- con una tabla temporal del mismo nombre.
+-- El auditor no tiene INSERT sobre la bitácora: registra a través de esta
+-- función SECURITY DEFINER, que solo hace un INSERT. El search_path fijo evita
+-- que la engañen con una tabla temporal del mismo nombre.
 CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT,
                                      p_filas INT, p_usuario TEXT)
 RETURNS VOID
@@ -51,27 +38,13 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
     TO inventory_manager, auditor;
 
 
--- =====================================================================
--- REPORTE 1: Balance de valoración de inventario con proyección de
--- reabastecimiento y costos
--- =====================================================================
--- Parámetros:
---   p_almacen_id     almacén a evaluar, o NULL para toda la empresa.
---   p_margen_alerta  % adicional sobre el mínimo para marcar productos
---                    "En riesgo" (opcional, 0 por defecto).
--- Estados de criticidad:
---   Agotado    sin unidades en el almacén.
---   Crítico    ni sumando lo pendiente de compra llega al mínimo
---              (requiere orden de compra urgente).
---   En riesgo  el stock actual está por debajo del mínimo más el margen,
---              pero lo pendiente alcanza para cubrir el mínimo.
---   Óptimo     el stock actual supera el mínimo más el margen.
--- Cantidad a pedir = stock óptimo - stock actual (fórmula del enunciado),
--- y presupuesto = cantidad a pedir x costo unitario.
--- Para apoyar la decisión de compra, el reporte también muestra el
--- consumo reciente del almacén: unidades vendidas y stock promedio
--- diario de los últimos 90 días (lo que pide el resultado de la prueba 4).
--- ---------------------------------------------------------------------
+-- Reporte 1: valoración de inventario y reabastecimiento -----------------
+-- p_almacen_id: almacén a evaluar, o NULL para toda la empresa.
+-- p_margen_alerta: % sobre el mínimo para marcar productos "En riesgo".
+-- Estados: Agotado (0 unidades), Crítico (ni con lo pendiente llega al mínimo),
+-- En riesgo (debajo del mínimo más el margen) y Óptimo.
+-- Cantidad a pedir = stock óptimo - stock actual, como dice el enunciado.
+-- Stock promedio y unidades de salida son de los últimos 90 días (prueba 4).
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
     p_margen_alerta NUMERIC(5,2)  DEFAULT 0
@@ -101,8 +74,7 @@ DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
     v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
 BEGIN
-    -- Validación de parámetros (fuera del bloque de excepciones para que
-    -- el mensaje llegue tal cual al usuario)
+    -- las validaciones van fuera del bloque EXCEPTION para que el mensaje llegue tal cual
     IF v_margen < 0 OR v_margen > 100 THEN
         RAISE EXCEPTION 'El margen de alerta (%) debe estar entre 0 y 100. Operación cancelada.', v_margen
             USING ERRCODE = 'invalid_parameter_value';
@@ -115,9 +87,7 @@ BEGIN
     END IF;
 
     BEGIN
-        -- Paso 1: existencias y unidades pendientes por producto y almacén.
-        -- La tabla inventario pasa por el RLS de quien ejecuta el reporte.
-        -- si el reporte ya se corrió en esta misma transacción, se borra la anterior
+        -- Paso 1: existencias y unidades pendientes (inventario pasa por el RLS)
         IF to_regclass('pg_temp.tmp_valoracion') IS NOT NULL THEN
             DROP TABLE tmp_valoracion;
         END IF;
@@ -152,7 +122,7 @@ BEGIN
         ) pend ON pend.almacen_id = i.almacen_id AND pend.producto_id = i.producto_id
         WHERE p_almacen_id IS NULL OR i.almacen_id = p_almacen_id;
 
-        -- Paso 2: estado de criticidad y prioridad de abastecimiento
+        -- Paso 2: estado y prioridad de compra
         UPDATE tmp_valoracion t
         SET estado = CASE
                 WHEN t.stock_actual = 0 THEN 'Agotado'
@@ -167,14 +137,11 @@ BEGIN
                 ELSE 4
             END;
 
-        -- Paso 3: cantidad exacta a pedir para llegar al stock óptimo
-        -- (si el stock ya supera el óptimo, no se pide nada)
+        -- Paso 3: cantidad a pedir (0 si ya supera el óptimo)
         UPDATE tmp_valoracion t
         SET cantidad_a_pedir = GREATEST(t.stock_optimo - t.stock_actual, 0);
 
-        -- Paso 4: consumo de los últimos 90 días en ese almacén: unidades
-        -- vendidas (sin transferencias) y promedio del saldo al cierre de
-        -- cada día
+        -- Paso 4: ventas (sin transferencias) y saldo promedio diario de los últimos 90 días
         UPDATE tmp_valoracion t
         SET unidades_salida = COALESCE((
                 SELECT SUM(m.cantidad)
@@ -198,7 +165,7 @@ BEGIN
                 ) saldo
             ), 0);
 
-        -- Paso 5: resultado con costos y valor total por almacén
+        -- Paso 5: resultado ordenado por prioridad
         RETURN QUERY
         SELECT t.almacen,
                t.sku,
@@ -228,24 +195,11 @@ END;
 $$;
 
 
--- =====================================================================
--- REPORTE 2: Auditoría de rotación de inventario y análisis de salidas
--- en un rango de fechas
--- =====================================================================
--- Parámetros: p_fecha_inicio, p_fecha_fin, p_categoria_id (NULL = todas).
--- Cálculos:
---   total_salidas_unidades   salidas a clientes del periodo (no cuenta
---                            las transferencias, que solo cambian de lugar
---                            la mercancía).
---   valor_total_salidas_usd  unidades x precio cobrado (o el precio de
---                            venta del producto si el movimiento viene de
---                            la carga inicial).
---   stock_promedio           promedio del stock al cierre de cada día.
---   promedio_diario_salidas  total de salidas / días del periodo.
---   dias_inventario_restante stock actual / promedio diario.
---   clasificacion_abc        según el % acumulado del valor de salidas:
---                            A hasta 80 %, B hasta 95 %, C el resto.
--- ---------------------------------------------------------------------
+-- Reporte 2: rotación de inventario en un rango de fechas ---------------
+-- Las salidas no cuentan transferencias (solo cambian la mercancía de lugar).
+-- Stock promedio = saldo promedio al cierre de cada día del periodo.
+-- ABC por % acumulado del valor de salidas: A hasta 80 %, B hasta 95 %, C el resto.
+-- La validación de fechas está en la línea 6 del cuerpo, como el error de la prueba 14.
 CREATE FUNCTION sp_reporte_rotacion_inventario(
     p_fecha_inicio  DATE,
     p_fecha_fin     DATE,
@@ -285,9 +239,7 @@ BEGIN
     v_dias := p_fecha_fin - p_fecha_inicio + 1;
 
     BEGIN
-        -- Paso 1: productos de la categoría con su stock actual visible
-        -- (el RLS de inventario deja solo los almacenes del usuario)
-        -- si el reporte ya se corrió en esta misma transacción, se borra la anterior
+        -- Paso 1: productos de la categoría con su stock visible para el usuario
         IF to_regclass('pg_temp.tmp_rotacion') IS NOT NULL THEN
             DROP TABLE tmp_rotacion;
         END IF;
@@ -308,7 +260,7 @@ BEGIN
         WHERE p_categoria_id IS NULL OR c.categoria_id = p_categoria_id
         GROUP BY p.producto_id, p.sku, p.nombre, c.nombre, p.precio_venta;
 
-        -- Paso 2: salidas a clientes dentro del rango de fechas
+        -- Paso 2: salidas del periodo, al precio cobrado o al de venta en la carga inicial
         UPDATE tmp_rotacion t
         SET salidas       = COALESCE(s.unidades, 0),
             valor_salidas = COALESCE(s.valor, 0)
@@ -328,7 +280,7 @@ BEGIN
         ) s
         WHERE s.producto_id = t.producto_id;
 
-        -- Paso 3: stock promedio = promedio del saldo al cierre de cada día
+        -- Paso 3: stock promedio
         UPDATE tmp_rotacion t
         SET stock_promedio = COALESCE((
             SELECT AVG(saldo.cantidad)
@@ -342,7 +294,7 @@ BEGIN
             ) saldo
         ), 0);
 
-        -- Paso 4: métricas derivadas y clasificación ABC
+        -- Paso 4: promedio diario, días restantes y clase ABC
         RETURN QUERY
         WITH abc AS (
             SELECT t.*,
@@ -372,7 +324,7 @@ BEGIN
 
         GET DIAGNOSTICS v_filas = ROW_COUNT;
 
-        -- Paso 5: dejar constancia en la bitácora
+        -- Paso 5: bitácora
         PERFORM fn_registrar_reporte(
             'sp_reporte_rotacion_inventario',
             format('inicio=%s, fin=%s, categoria=%s', p_fecha_inicio, p_fecha_fin,
@@ -389,11 +341,8 @@ END;
 $$;
 
 
--- ---------------------------------------------------------------------
--- Permisos de ejecución (RBAC)
--- ---------------------------------------------------------------------
--- Reporte 1: maneja costos y presupuestos, solo gerencia y administración.
--- Reporte 2: además lo puede ejecutar el auditor.
+-- Permisos de ejecución -------------------------------------------------
+-- El Reporte 1 maneja costos: solo gestor y administrador. El Reporte 2 también el auditor.
 ALTER FUNCTION sp_reporte_valoracion_reabastecimiento(INT, NUMERIC) OWNER TO db_admin;
 ALTER FUNCTION sp_reporte_rotacion_inventario(DATE, DATE, INT)       OWNER TO db_admin;
 
