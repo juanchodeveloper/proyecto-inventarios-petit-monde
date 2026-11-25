@@ -30,7 +30,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Como herramienta de apoyo usamos Claude (Anthropic, 2026), un modelo de lenguaje, para el diseño de las tablas y las políticas de seguridad, la escritura y depuración del código SQL, los cálculos del plan de respaldos y la redacción. Todo el código se ejecutó en PostgreSQL 18.4 y los resultados que aparecen en este informe salen de esas ejecuciones."
+      "texto": "Usamos Claude (Anthropic, 2026) y ChatGPT (OpenAI, 2026) solo como herramientas de apoyo; ChatGPT sirvió además para contrastar y revisar el trabajo. Todo el código se ejecutó y se verificó en PostgreSQL 18.4, y los resultados del informe salen de esas ejecuciones."
     },
     {
       "tipo": "h2",
@@ -1192,6 +1192,7 @@
     "PostgreSQL Global Development Group. (s.f.-a). *Continuous archiving and point-in-time recovery (PITR)*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/continuous-archiving.html",
     "PostgreSQL Global Development Group. (s.f.-c). *pg_basebackup*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/app-pgbasebackup.html",
     "PostgreSQL Global Development Group. (s.f.-d). *Row security policies*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/ddl-rowsecurity.html",
-    "PostgreSQL Global Development Group. (s.f.-b). *CREATE ROLE*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/sql-createrole.html"
+    "PostgreSQL Global Development Group. (s.f.-b). *CREATE ROLE*. PostgreSQL 18 Documentation. https://www.postgresql.org/docs/18/sql-createrole.html",
+    "OpenAI. (2026). *ChatGPT* (versiones GPT-6.2 Sol y GPT-6.2 Astra) [Modelo de lenguaje grande]. https://chatgpt.com/"
   ]
 }
