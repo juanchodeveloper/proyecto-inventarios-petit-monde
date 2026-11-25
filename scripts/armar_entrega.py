@@ -24,7 +24,7 @@ ENCABEZADO = """\
 -- Profesora:   Jacqueline Tatiana Solís Céspedes
 -- Estudiantes: Andres Belisario Bello Ramirez
 --              Juan Pablo Picado Salas
--- Motor:       PostgreSQL 18
+-- Motor:       PostgreSQL 16 o superior (probado en 18.4)
 -- =====================================================================
 -- Cómo ejecutarlo:
 --   1. Crear una base vacía, por ejemplo:  CREATE DATABASE petit_monde;
@@ -46,13 +46,25 @@ ENCABEZADO = """\
 """
 
 
+VERSION = """
+-- La sintaxis GRANT ... WITH INHERIT FALSE, SET FALSE existe desde PostgreSQL 16
+DO $$
+BEGIN
+    IF current_setting('server_version_num')::INT < 160000 THEN
+        RAISE EXCEPTION 'Este script requiere PostgreSQL 16 o superior; este servidor es %.',
+            current_setting('server_version');
+    END IF;
+END $$;
+"""
+
+
 def leer(archivo):
     return (RAIZ / "sql" / archivo).read_text(encoding="utf-8-sig").strip() + "\n"
 
 
 def main():
     indice = "\n".join(f"--   {titulo}" for _, titulo in CONFIGURACION + [PRUEBAS])
-    partes = [ENCABEZADO.format(indice=indice), "\nBEGIN;\n"]
+    partes = [ENCABEZADO.format(indice=indice), "\nBEGIN;\n", VERSION]
     for archivo, _ in CONFIGURACION:
         partes.append("\n\n" + leer(archivo))
     partes.append("\n\nCOMMIT;   -- fin de la configuración (secciones 1 a 6)\n")
