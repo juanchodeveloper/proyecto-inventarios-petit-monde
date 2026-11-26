@@ -19,8 +19,12 @@ Motor: PostgreSQL 18.
 | 8. Revisión: cumplimiento y funcionamiento | Lista ([pruebas en psql y pgAdmin](docs/07_pruebas.md)) |
 | 9. Revisión: detalles y comparación con el Proyecto 2 | Lista ([revisión](docs/09_revision_benchmarking.md)) |
 | 10. Revisión con backend-design | Lista ([revisión](docs/09_revision_benchmarking.md)) |
-| 11. Revisión cruzada con ChatGPT | Lista |
-| 12. Entrega final | Pendiente |
+| 11. Revisión cruzada con ChatGPT | Lista ([revisión](docs/09_revision_benchmarking.md)) |
+| 12. Entrega final: revisión de Andrés y video | En curso ([guía](docs/11_guia_fase12.md)) |
+
+## Video del recorrido
+
+Pendiente: Andrés agrega aquí el enlace.
 
 ## Configuración local (una sola vez)
 
