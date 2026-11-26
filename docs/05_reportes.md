@@ -25,7 +25,7 @@ Se usa el nombre de las pruebas 4 y 10 (decisión D2). El enunciado lo titula `s
 1. Carga en `tmp_valoracion` las existencias de cada producto por almacén, con las unidades pendientes de las órdenes de compra en estado `PENDIENTE`.
 2. Asigna el estado de criticidad y la prioridad.
 3. Calcula la cantidad a pedir con la fórmula del enunciado, `stock_optimo − stock_actual`, sin bajar de 0.
-4. Calcula el consumo reciente en ese almacén: unidades vendidas y stock promedio diario de los últimos 90 días. El enunciado no los pone en la definición del Reporte 1, pero el resultado esperado de la prueba 4 dice que la tabla trae «el valor del inventario, stock promedio, unidades de salida y presupuesto estimado de reposición».
+4. Calcula el consumo reciente en ese almacén: unidades vendidas y stock promedio diario de los 90 días que terminan en el último movimiento registrado. El enunciado no los pone en la definición del Reporte 1, pero el resultado esperado de la prueba 4 dice que la tabla trae «el valor del inventario, stock promedio, unidades de salida y presupuesto estimado de reposición».
 5. Devuelve el resultado con el costo de reposición (`cantidad_a_pedir × costo_unitario`), el valor del stock y el valor total del inventario por almacén (`SUM ... OVER (PARTITION BY almacen)`), ordenado por prioridad de abastecimiento.
 
 | Estado | Regla | Prioridad |
@@ -37,19 +37,19 @@ Se usa el nombre de las pruebas 4 y 10 (decisión D2). El enunciado lo titula `s
 
 Validaciones: margen fuera del rango 0–100 y almacén inexistente.
 
-**Resultado** con `SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0)`, ejecutado como `db_admin` (prueba 4) el 22/11/2026:
+**Resultado** con `SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0)`, ejecutado como `db_admin` (prueba 4):
 
 | SKU | Actual | Mín. | Ópt. | Stock prom. (90 d) | Salidas (90 d) | Pend. | Estado | A pedir | Costo reposición | Valor stock |
 |---|---|---|---|---|---|---|---|---|---|---|
-| OFF-202 | 0 | 2 | 8 | 0.8 | 2 | 5 | Agotado | 8 | 1 680.00 | 0.00 |
-| ELE-102 | 4 | 10 | 25 | 8.8 | 18 | 10 | En riesgo | 21 | 735.00 | 140.00 |
-| ELE-101 | 15 | 5 | 20 | 17.4 | 11 | 0 | Óptimo | 5 | 900.00 | 2 700.00 |
-| OFF-201 | 8 | 3 | 10 | 7.0 | 2 | 0 | Óptimo | 2 | 220.00 | 880.00 |
-| ELE-105 | 35 | 5 | 40 | 39.1 | 9 | 0 | Óptimo | 5 | 60.00 | 420.00 |
+| OFF-202 | 0 | 2 | 8 | 1.0 | 2 | 5 | Agotado | 8 | 1 680.00 | 0.00 |
+| ELE-102 | 4 | 10 | 25 | 8.6 | 18 | 10 | En riesgo | 21 | 735.00 | 140.00 |
+| ELE-101 | 15 | 5 | 20 | 17.5 | 11 | 0 | Óptimo | 5 | 900.00 | 2 700.00 |
+| OFF-201 | 8 | 3 | 10 | 6.7 | 2 | 0 | Óptimo | 2 | 220.00 | 880.00 |
+| ELE-105 | 35 | 5 | 40 | 40.1 | 11 | 0 | Óptimo | 5 | 60.00 | 420.00 |
 
 Valor total del inventario del Almacén Central: **4 140.00 USD**. Presupuesto de reposición: **3 595.00 USD**.
 
-El stock promedio y las salidas se calculan sobre los 90 días anteriores a la fecha en que se ejecuta el reporte, así que esas dos columnas cambian según el día. El resto del reporte depende solo de las existencias.
+La ventana de 90 días termina en el último movimiento registrado. En la operación diaria eso es hoy; con los datos de prueba es el 15/11/2026, así que el resultado es el mismo sin importar el día en que se ejecute. Una versión anterior usaba la fecha del día y esas dos columnas cambiaban entre corridas.
 
 ## 2. Reporte 2: `sp_reporte_rotacion_inventario(p_fecha_inicio, p_fecha_fin, p_categoria_id)`
 
@@ -81,7 +81,7 @@ Todo coincide con la salida esperada del enunciado, incluido el stock promedio. 
 
 La única diferencia es que **ELE-105 da 1050 días y no 1166**. El ejemplo redondeó el promedio a 0.03 antes de dividir (35 / 0.03 = 1166); el valor exacto es 35 / (3/90) = 1050 (decisión D5).
 
-**Bitácora.** El auditor es de solo lectura y no tiene `INSERT` sobre `bitacora_reporte`. El registro lo hace `fn_registrar_reporte`, una función `SECURITY DEFINER` que solo inserta una fila, tiene `search_path` fijo y solo pueden ejecutarla los roles de reportes. El auditor puede consultar la bitácora, pero no escribir en ella directamente.
+**Bitácora.** El auditor es de solo lectura y no tiene `INSERT` sobre `bitacora_reporte`. El registro lo hace `fn_registrar_reporte`, una función `SECURITY DEFINER` que solo inserta una fila, tiene `search_path` fijo y solo pueden ejecutarla los roles de reportes. El usuario no se recibe como parámetro, porque se podría falsificar: se toma de la sesión (`current_setting('role')`, o `session_user` si no hubo `SET ROLE`), y la función solo acepta el nombre del Reporte 2. El auditor puede consultar la bitácora, pero no escribir en ella directamente.
 
 ## 3. Seguridad de los reportes
 

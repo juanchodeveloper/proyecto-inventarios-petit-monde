@@ -7,6 +7,12 @@ DROP SCHEMA IF EXISTS inventario CASCADE;
 RESET client_min_messages;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
+-- Para que las sesiones nuevas (otra pestaña de pgAdmin, DBeaver) encuentren las
+-- tablas y los procedimientos sin escribir el esquema, como en los ejemplos del enunciado
+DO $$
+BEGIN
+    EXECUTE format('ALTER DATABASE %I SET search_path = inventario, public', current_database());
+END $$;
 
 -- Catálogos -------------------------------------------------------------
 
@@ -27,7 +33,7 @@ CREATE TABLE proveedor (
     proveedor_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre        VARCHAR(100) NOT NULL UNIQUE,
     contacto      VARCHAR(100) NOT NULL,
-    telefono      VARCHAR(20)  NOT NULL CHECK (telefono ~ '^\+?[0-9 -]{7,20}$'),
+    telefono      VARCHAR(20)  NOT NULL CHECK (telefono ~ '^\+?[0-9][0-9 -]{5,18}[0-9]$'),
     pais          VARCHAR(60)  NOT NULL
 );
 
@@ -65,7 +71,8 @@ CREATE TABLE inventario (
     stock_minimo  INT NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),
     stock_optimo  INT NOT NULL DEFAULT 0,
     CONSTRAINT pk_inventario PRIMARY KEY (producto_id, almacen_id),
-    CONSTRAINT ck_inventario_optimo CHECK (stock_optimo >= stock_minimo)
+    CONSTRAINT ck_inventario_optimo CHECK (stock_optimo >= stock_minimo),
+    CONSTRAINT ck_inventario_ubicacion CHECK ((pasillo IS NULL) = (estante IS NULL))
 );
 CREATE INDEX ix_inventario_almacen ON inventario (almacen_id);
 
@@ -88,7 +95,7 @@ CREATE TABLE orden_compra_detalle (
     cantidad         INT NOT NULL CHECK (cantidad > 0),
     CONSTRAINT pk_orden_compra_detalle PRIMARY KEY (orden_compra_id, producto_id)
 );
-CREATE INDEX ix_ocd_producto ON orden_compra_detalle (producto_id);
+CREATE INDEX ix_orden_compra_detalle_producto ON orden_compra_detalle (producto_id);
 
 -- Ventas (Rutina 1) -----------------------------------------------------
 
@@ -141,13 +148,17 @@ CREATE TABLE movimiento_inventario (
     usuario           VARCHAR(63) NOT NULL DEFAULT current_user,
     venta_id          INT REFERENCES venta (venta_id) ON DELETE RESTRICT,
     transferencia_id  INT REFERENCES transferencia (transferencia_id) ON DELETE RESTRICT,
-    CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1)
+    CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1),
+    CONSTRAINT ck_movimiento_venta_salida CHECK (venta_id IS NULL OR tipo = 'SALIDA')
 );
 -- los reportes filtran por producto o almacén y por fecha
 CREATE INDEX ix_movimiento_producto_fecha ON movimiento_inventario (producto_id, fecha);
 CREATE INDEX ix_movimiento_almacen_fecha  ON movimiento_inventario (almacen_id, fecha);
-CREATE INDEX ix_movimiento_venta          ON movimiento_inventario (venta_id);
-CREATE INDEX ix_movimiento_transferencia  ON movimiento_inventario (transferencia_id);
+-- un movimiento por producto de cada venta y uno por sentido en cada transferencia
+CREATE UNIQUE INDEX uq_movimiento_venta_producto
+    ON movimiento_inventario (venta_id, producto_id) WHERE venta_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_movimiento_transferencia_tipo
+    ON movimiento_inventario (transferencia_id, tipo) WHERE transferencia_id IS NOT NULL;
 
 -- Vista -----------------------------------------------------------------
 

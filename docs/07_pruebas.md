@@ -17,7 +17,7 @@ CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[2]);
 COMMIT;
 ```
 
-`RAISE NOTICE` solo existe dentro de PL/pgSQL, por eso va en un bloque `DO`. El `SET ROLE` se hace antes del `BEGIN`: si se hiciera dentro de una transacción que termina en `ROLLBACK`, el cambio de rol también se desharía.
+`RAISE NOTICE` solo existe dentro de PL/pgSQL, por eso va en un bloque `DO`. El `SET ROLE` va antes del `BEGIN`, porque un `ROLLBACK` también desharía el cambio de rol. El `RESET ROLE` va una sola vez al final, así cada prueba termina en su consulta y en pgAdmin se ve su resultado al ejecutarla sola.
 
 ## Pruebas que deben fallar
 
@@ -34,7 +34,7 @@ END $$;
 
 Sin ese bloque, el script solo funcionaba completo en psql, que muestra el error y sigue. pgAdmin ejecuta el archivo entero en una sola llamada (`cursor.execute`): ante el primer error se detiene y deshace lo anterior. Se comprobó con el mismo psycopg que trae pgAdmin: la versión anterior se detenía en la prueba 2 y dejaba la base sin tablas. La versión actual llega hasta la prueba 15 en psql y en pgAdmin, y se puede correr dos veces seguidas con el mismo resultado.
 
-En la prueba 14 se imprime además la primera línea del `CONTEXT`, porque el enunciado también espera `line 6 at RAISE`.
+Cada bloque atrapa solo el error esperado (`insufficient_privilege` en las pruebas de permisos y `raise_exception` en las de negocio); si apareciera otro, se imprime como «ERROR inesperado». En la prueba 14 se imprime además la primera línea del `CONTEXT`, porque el enunciado también espera `line 6 at RAISE`.
 
 | Rol del enunciado | Usuario usado | Por qué |
 |---|---|---|
@@ -54,7 +54,7 @@ En la prueba 14 se imprime además la primera línea del `CONTEXT`, porque el en
 | 5 | `db_admin` | Transferencia de 5 unidades de ELE-101, almacén 1 → 2 | `COMMIT`. Central baja de 15 a 10, Bodega Norte recibe 5 (fila nueva), y se registran un `SALIDA` y un `ENTRADA` con `transferencia_id = 1` | Sí |
 | 6 | `db_admin` | Transferencia de 5000 unidades, almacén 1 → 2 | `ERROR obtenido: Transferencia cancelada, el inventario quedó intacto: Stock insuficiente de ELE-101 en el almacén 1: hay 10 unidades y se quieren trasladar 5000.` Tras el `ROLLBACK` siguen 10 y 5, y sigue habiendo una sola transferencia | Sí |
 | 7 | `usr_gestor_norte` | `SELECT` de `inventario` sin `WHERE` | Solo 3 filas, todas del almacén 2 (ACC-301, ACC-302 y el ELE-101 recibido en la prueba 5) | Sí |
-| 8 | `usr_gestor_norte` | `SELECT ... WHERE almacen_id = 1` y `UPDATE ... WHERE almacen_id = 1` | `0 filas` y `UPDATE 0`. El stock del Almacén Central no cambió | Sí |
+| 8 | `usr_gestor_norte` | `SELECT ... WHERE almacen_id = 1` y `UPDATE ... WHERE almacen_id = 1` | `0 filas` y `UPDATE 0` (dentro de una transacción que se revierte). El stock del Almacén Central no cambió | Sí |
 | 9 | `usr_gestor_norte` | Venta de 2 unidades de ACC-301 en el almacén 2 | `COMMIT`. Venta 1 registrada, ACC-301 baja de 45 a 43 y se registra el movimiento `SALIDA` con `venta_id = 1` | Sí |
 | 10 | `usr_cajero_norte` | `sp_reporte_valoracion_reabastecimiento(1, 10.0)` | `ERROR obtenido: permission denied for function sp_reporte_valoracion_reabastecimiento` | Sí |
 | 11 | `auditor` | `INSERT INTO producto` | `ERROR obtenido: permission denied for table producto` | Sí (la tabla se llama `producto`, en singular) |

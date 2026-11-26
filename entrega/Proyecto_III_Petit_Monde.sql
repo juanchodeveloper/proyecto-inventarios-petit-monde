@@ -1,3 +1,5 @@
+SET client_encoding = 'UTF8';   -- el archivo está en UTF-8 (tildes y eñes)
+
 -- =====================================================================
 -- Instituto Tecnológico de Costa Rica
 -- Escuela de Administración de Tecnologías de Información
@@ -55,6 +57,12 @@ DROP SCHEMA IF EXISTS inventario CASCADE;
 RESET client_min_messages;
 CREATE SCHEMA inventario;
 SET search_path TO inventario;
+-- Para que las sesiones nuevas (otra pestaña de pgAdmin, DBeaver) encuentren las
+-- tablas y los procedimientos sin escribir el esquema, como en los ejemplos del enunciado
+DO $$
+BEGIN
+    EXECUTE format('ALTER DATABASE %I SET search_path = inventario, public', current_database());
+END $$;
 
 -- Catálogos -------------------------------------------------------------
 
@@ -75,7 +83,7 @@ CREATE TABLE proveedor (
     proveedor_id  INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     nombre        VARCHAR(100) NOT NULL UNIQUE,
     contacto      VARCHAR(100) NOT NULL,
-    telefono      VARCHAR(20)  NOT NULL CHECK (telefono ~ '^\+?[0-9 -]{7,20}$'),
+    telefono      VARCHAR(20)  NOT NULL CHECK (telefono ~ '^\+?[0-9][0-9 -]{5,18}[0-9]$'),
     pais          VARCHAR(60)  NOT NULL
 );
 
@@ -113,7 +121,8 @@ CREATE TABLE inventario (
     stock_minimo  INT NOT NULL DEFAULT 0 CHECK (stock_minimo >= 0),
     stock_optimo  INT NOT NULL DEFAULT 0,
     CONSTRAINT pk_inventario PRIMARY KEY (producto_id, almacen_id),
-    CONSTRAINT ck_inventario_optimo CHECK (stock_optimo >= stock_minimo)
+    CONSTRAINT ck_inventario_optimo CHECK (stock_optimo >= stock_minimo),
+    CONSTRAINT ck_inventario_ubicacion CHECK ((pasillo IS NULL) = (estante IS NULL))
 );
 CREATE INDEX ix_inventario_almacen ON inventario (almacen_id);
 
@@ -136,7 +145,7 @@ CREATE TABLE orden_compra_detalle (
     cantidad         INT NOT NULL CHECK (cantidad > 0),
     CONSTRAINT pk_orden_compra_detalle PRIMARY KEY (orden_compra_id, producto_id)
 );
-CREATE INDEX ix_ocd_producto ON orden_compra_detalle (producto_id);
+CREATE INDEX ix_orden_compra_detalle_producto ON orden_compra_detalle (producto_id);
 
 -- Ventas (Rutina 1) -----------------------------------------------------
 
@@ -189,13 +198,17 @@ CREATE TABLE movimiento_inventario (
     usuario           VARCHAR(63) NOT NULL DEFAULT current_user,
     venta_id          INT REFERENCES venta (venta_id) ON DELETE RESTRICT,
     transferencia_id  INT REFERENCES transferencia (transferencia_id) ON DELETE RESTRICT,
-    CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1)
+    CONSTRAINT ck_movimiento_referencia CHECK (num_nonnulls(venta_id, transferencia_id) <= 1),
+    CONSTRAINT ck_movimiento_venta_salida CHECK (venta_id IS NULL OR tipo = 'SALIDA')
 );
 -- los reportes filtran por producto o almacén y por fecha
 CREATE INDEX ix_movimiento_producto_fecha ON movimiento_inventario (producto_id, fecha);
 CREATE INDEX ix_movimiento_almacen_fecha  ON movimiento_inventario (almacen_id, fecha);
-CREATE INDEX ix_movimiento_venta          ON movimiento_inventario (venta_id);
-CREATE INDEX ix_movimiento_transferencia  ON movimiento_inventario (transferencia_id);
+-- un movimiento por producto de cada venta y uno por sentido en cada transferencia
+CREATE UNIQUE INDEX uq_movimiento_venta_producto
+    ON movimiento_inventario (venta_id, producto_id) WHERE venta_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_movimiento_transferencia_tipo
+    ON movimiento_inventario (transferencia_id, tipo) WHERE transferencia_id IS NOT NULL;
 
 -- Vista -----------------------------------------------------------------
 
@@ -373,8 +386,10 @@ SET search_path TO inventario;
 
 -- Limpieza para poder correr el script otra vez ---------------------------
 
--- Los roles son de todo el servidor. Si ya existen, sus objetos pasan a postgres
--- (para no borrar tablas), se les quitan los permisos y se eliminan.
+-- Los roles son de todo el servidor. Si ya existen, sus objetos de esta base pasan
+-- a postgres (para no borrar tablas), se les quitan los permisos y se eliminan.
+-- Si otra base del mismo servidor los usa (por ejemplo, otro proyecto con los
+-- mismos nombres de rol), no se pueden borrar: se conservan y se reconfiguran abajo.
 DO $$
 DECLARE
     r TEXT;
@@ -386,25 +401,48 @@ BEGIN
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
             EXECUTE format('REASSIGN OWNED BY %I TO CURRENT_USER', r);
             EXECUTE format('DROP OWNED BY %I', r);
-            EXECUTE format('DROP ROLE %I', r);
+            BEGIN
+                EXECUTE format('DROP ROLE %I', r);
+            EXCEPTION WHEN dependent_objects_still_exist THEN
+                RAISE NOTICE 'El rol % se usa en otra base del servidor; se conserva.', r;
+            END;
         END IF;
     END LOOP;
 END $$;
 
 -- Roles de grupo y usuarios -----------------------------------------------
 
+-- Se crean los que no existen y después se fijan sus atributos y membresías,
+-- así queda igual aunque algún rol se haya conservado.
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['db_admin', 'inventory_manager', 'auditor', 'operador_almacen',
+                             'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
+                             'usr_gestor_regional', 'usr_cajero_norte']
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('CREATE ROLE %I', r);
+        END IF;
+    END LOOP;
+END $$;
+
 -- CREATEROLE y BYPASSRLS no se heredan: se usan con SET ROLE db_admin
-CREATE ROLE db_admin          NOLOGIN CREATEROLE BYPASSRLS;
-CREATE ROLE inventory_manager NOLOGIN;
-CREATE ROLE auditor           NOLOGIN;
-CREATE ROLE operador_almacen  NOLOGIN;
+ALTER ROLE db_admin          NOLOGIN CREATEROLE BYPASSRLS;
+ALTER ROLE inventory_manager NOLOGIN;
+ALTER ROLE auditor           NOLOGIN;
+ALTER ROLE operador_almacen  NOLOGIN;
 
 -- Usuarios de prueba; la contraseña no se deja en el script
-CREATE ROLE usr_admin           LOGIN IN ROLE db_admin;
-CREATE ROLE usr_gestor_central  LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_gestor_norte    LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_gestor_regional LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_cajero_norte    LOGIN IN ROLE operador_almacen;
+ALTER ROLE usr_admin           LOGIN;
+ALTER ROLE usr_gestor_central  LOGIN;
+ALTER ROLE usr_gestor_norte    LOGIN;
+ALTER ROLE usr_gestor_regional LOGIN;
+ALTER ROLE usr_cajero_norte    LOGIN;
+GRANT db_admin          TO usr_admin;
+GRANT inventory_manager TO usr_gestor_central, usr_gestor_norte, usr_gestor_regional;
+GRANT operador_almacen  TO usr_cajero_norte;
 
 -- Desde PostgreSQL 16, CREATEROLE necesita ADMIN OPTION para administrar un rol.
 -- db_admin puede manejar estos roles sin heredar sus permisos.
@@ -473,9 +511,11 @@ GRANT SELECT ON v_inventario_valorizado TO inventory_manager;
 
 -- auditor -----------------------------------------------------------------
 
-GRANT SELECT ON categoria, subcategoria, proveedor, almacen, producto, inventario,
-                orden_compra, orden_compra_detalle, venta, venta_detalle,
-                transferencia, movimiento_inventario, v_inventario_valorizado
+-- Solo lectura sobre lo que usan los reportes y el historial de movimientos
+-- (Fase 2: "solo lectura sobre reportes y movimientos"); no ve proveedores ni compras
+GRANT SELECT ON categoria, subcategoria, almacen, producto, inventario,
+                venta, venta_detalle, transferencia, movimiento_inventario,
+                v_inventario_valorizado
     TO auditor;
 
 -- operador_almacen --------------------------------------------------------
@@ -502,6 +542,7 @@ CREATE TABLE usuario_almacen (
     almacen_id  INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE CASCADE,
     CONSTRAINT pk_usuario_almacen PRIMARY KEY (usuario, almacen_id)
 );
+CREATE INDEX ix_usuario_almacen_almacen ON usuario_almacen (almacen_id);
 ALTER TABLE usuario_almacen OWNER TO db_admin;
 
 INSERT INTO usuario_almacen (usuario, almacen_id) VALUES
@@ -568,10 +609,32 @@ CREATE POLICY pol_inventario_sucursal ON inventario
     USING      (fn_almacen_autorizado(almacen_id))
     WITH CHECK (fn_almacen_autorizado(almacen_id));
 
+-- Un movimiento solo puede apuntar a una venta o transferencia de su mismo
+-- almacén (las llaves foráneas no pasan por el RLS). El cajero no ve las
+-- transferencias, así que sus movimientos no pueden referirlas.
 CREATE POLICY pol_movimiento_sucursal ON movimiento_inventario
-    FOR ALL TO inventory_manager, operador_almacen
+    FOR ALL TO inventory_manager
     USING      (fn_almacen_autorizado(almacen_id))
-    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user
+                AND (venta_id IS NULL
+                     OR EXISTS (SELECT 1 FROM venta v
+                                WHERE v.venta_id = movimiento_inventario.venta_id
+                                  AND v.almacen_id = movimiento_inventario.almacen_id))
+                AND (transferencia_id IS NULL
+                     OR EXISTS (SELECT 1 FROM transferencia t
+                                WHERE t.transferencia_id = movimiento_inventario.transferencia_id
+                                  AND movimiento_inventario.almacen_id
+                                      IN (t.almacen_origen_id, t.almacen_destino_id))));
+
+CREATE POLICY pol_movimiento_cajero ON movimiento_inventario
+    FOR ALL TO operador_almacen
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user
+                AND transferencia_id IS NULL
+                AND (venta_id IS NULL
+                     OR EXISTS (SELECT 1 FROM venta v
+                                WHERE v.venta_id = movimiento_inventario.venta_id
+                                  AND v.almacen_id = movimiento_inventario.almacen_id)));
 
 CREATE POLICY pol_venta_sucursal ON venta
     FOR ALL TO inventory_manager, operador_almacen
@@ -613,8 +676,6 @@ CREATE POLICY pol_movimiento_auditor    ON movimiento_inventario FOR SELECT TO a
 CREATE POLICY pol_venta_auditor         ON venta                 FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_venta_detalle_auditor ON venta_detalle         FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_transferencia_auditor ON transferencia         FOR SELECT TO auditor USING (true);
-CREATE POLICY pol_orden_compra_auditor  ON orden_compra          FOR SELECT TO auditor USING (true);
-CREATE POLICY pol_ocd_auditor           ON orden_compra_detalle  FOR SELECT TO auditor USING (true);
 
 
 -- 05_reportes.sql
@@ -639,21 +700,29 @@ REVOKE ALL ON bitacora_reporte FROM PUBLIC;
 GRANT SELECT ON bitacora_reporte TO auditor;
 
 -- El auditor no tiene INSERT sobre la bitácora: registra a través de esta
--- función SECURITY DEFINER, que solo hace un INSERT. El search_path fijo evita
--- que la engañen con una tabla temporal del mismo nombre.
-CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT,
-                                     p_filas INT, p_usuario TEXT)
+-- función SECURITY DEFINER, que solo hace un INSERT. El usuario no se recibe
+-- como parámetro (se podría falsificar): se toma de la sesión. Dentro de una
+-- función DEFINER, current_user es el dueño; current_setting('role') guarda el
+-- rol de SET ROLE, y si no hubo SET ROLE vale 'none' y se usa session_user.
+CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT, p_filas INT)
 RETURNS VOID
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = inventario, pg_temp
 AS $$
+BEGIN
+    IF p_reporte IS DISTINCT FROM 'sp_reporte_rotacion_inventario' THEN
+        RAISE EXCEPTION 'Reporte no válido para la bitácora: %', p_reporte;
+    END IF;
     INSERT INTO bitacora_reporte (reporte, parametros, filas, usuario)
-    VALUES (p_reporte, p_parametros, p_filas, p_usuario);
+    VALUES (p_reporte, p_parametros, p_filas,
+            CASE WHEN current_setting('role') = 'none' THEN session_user
+                 ELSE current_setting('role') END);
+END;
 $$;
-ALTER FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT) OWNER TO db_admin;
-REVOKE ALL ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
+ALTER FUNCTION fn_registrar_reporte(TEXT, TEXT, INT) OWNER TO db_admin;
+REVOKE ALL ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT)
     TO inventory_manager, auditor;
 
 
@@ -663,7 +732,7 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
 -- Estados: Agotado (0 unidades), Crítico (ni con lo pendiente llega al mínimo),
 -- En riesgo (debajo del mínimo más el margen) y Óptimo.
 -- Cantidad a pedir = stock óptimo - stock actual, como dice el enunciado.
--- Stock promedio y unidades de salida son de los últimos 90 días (prueba 4).
+-- Stock promedio y unidades de salida son de los 90 días hasta el último movimiento (prueba 4).
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
     p_margen_alerta NUMERIC(5,2)  DEFAULT 0
@@ -687,11 +756,15 @@ RETURNS TABLE (
     valor_inventario_almacen  NUMERIC(14,2)
 )
 LANGUAGE plpgsql
+SET search_path = inventario, pg_temp
 AS $$
 #variable_conflict use_column
 DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
-    v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
+    -- los 90 días terminan en el último movimiento registrado: en la operación
+    -- diaria es hoy, y con los datos de prueba el resultado no cambia según el día
+    v_hasta  DATE := COALESCE((SELECT max(m.fecha)::DATE FROM movimiento_inventario m), CURRENT_DATE);
+    v_desde  DATE := v_hasta - 89;
 BEGIN
     -- las validaciones van fuera del bloque EXCEPTION para que el mensaje llegue tal cual
     IF v_margen < 0 OR v_margen > 100 THEN
@@ -770,10 +843,11 @@ BEGIN
                   AND m.tipo = 'SALIDA'
                   AND m.transferencia_id IS NULL
                   AND m.fecha >= v_desde
+                  AND m.fecha <  v_hasta + 1
             ), 0),
             stock_promedio = COALESCE((
                 SELECT AVG(saldo.cantidad)
-                FROM generate_series(v_desde, CURRENT_DATE, INTERVAL '1 day') AS dia
+                FROM generate_series(v_desde, v_hasta, INTERVAL '1 day') AS dia
                 CROSS JOIN LATERAL (
                     SELECT COALESCE(SUM(CASE WHEN m.tipo = 'ENTRADA' THEN m.cantidad
                                              ELSE -m.cantidad END), 0) AS cantidad
@@ -836,6 +910,7 @@ RETURNS TABLE (
     clasificacion_abc         VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = inventario, pg_temp
 AS $$
 #variable_conflict use_column
 DECLARE v_dias INT; v_filas INT;
@@ -948,8 +1023,7 @@ BEGIN
             'sp_reporte_rotacion_inventario',
             format('inicio=%s, fin=%s, categoria=%s', p_fecha_inicio, p_fecha_fin,
                    COALESCE(p_categoria_id::TEXT, 'todas')),
-            v_filas,
-            current_user);
+            v_filas);
 
     EXCEPTION
         WHEN OTHERS THEN
@@ -1165,9 +1239,13 @@ BEGIN
         WHERE producto_id = v_producto_id
           AND almacen_id  = p_almacen_origen_id;
 
-        -- Paso 4: entrada en el destino; si el producto no estaba ahí, se crea la fila
-        INSERT INTO inventario (producto_id, almacen_id, cantidad)
-        VALUES (v_producto_id, p_almacen_destino_id, p_cantidad)
+        -- Paso 4: entrada en el destino. Si el producto no estaba ahí, se crea la fila
+        -- con el mínimo y el óptimo del origen (la ubicación queda pendiente).
+        INSERT INTO inventario (producto_id, almacen_id, cantidad, stock_minimo, stock_optimo)
+        SELECT v_producto_id, p_almacen_destino_id, p_cantidad, o.stock_minimo, o.stock_optimo
+        FROM inventario o
+        WHERE o.producto_id = v_producto_id
+          AND o.almacen_id  = p_almacen_origen_id
         ON CONFLICT (producto_id, almacen_id)
         DO UPDATE SET cantidad = inventario.cantidad + EXCLUDED.cantidad;
 
@@ -1202,7 +1280,9 @@ COMMIT;   -- fin de la configuración (secciones 1 a 6)
 -- instrucción va en un bloque DO que lo atrapa y lo imprime; así el script
 -- no se detiene y llega a la prueba 15 en psql y en pgAdmin.
 -- Usuarios: db_admin, usr_gestor_norte (inventory_manager, solo Bodega Norte),
--- usr_cajero_norte (operador_almacen) y auditor.
+-- usr_cajero_norte (operador_almacen) y auditor. Cada prueba empieza con su
+-- SET ROLE; el RESET ROLE va una sola vez al final, así cada bloque termina en
+-- su consulta y en pgAdmin se ve su resultado al ejecutarlo por separado.
 
 SET search_path TO inventario;
 
@@ -1238,7 +1318,6 @@ FROM sp_reporte_rotacion_inventario('2026-01-01'::DATE, '2026-03-31'::DATE, NULL
 -- se eliminan los objetos de la prueba
 DROP TABLE prueba_admin;
 DROP ROLE usr_prueba_admin;
-RESET ROLE;
 
 -- Prueba 2: el gestor no puede crear usuarios ni cambiar la estructura ----
 SET ROLE usr_gestor_norte;
@@ -1247,17 +1326,22 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 2 (%): el gestor de inventario intenta crear un
 DO $$
 BEGIN
     CREATE ROLE usr_intruso LOGIN;                           -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
 
 DO $$
 BEGIN
     ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
-RESET ROLE;
 
 -- Prueba 3: una venta sin stock suficiente se revierte completa, aun con db_admin ---
 SET ROLE db_admin;
@@ -1275,8 +1359,11 @@ DECLARE
     v_venta_id INT;   -- recibe el parámetro de salida
 BEGIN
     CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50], v_venta_id);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
 ROLLBACK;
 
@@ -1286,14 +1373,12 @@ FROM inventario i JOIN producto p USING (producto_id)
 WHERE i.almacen_id = 1 AND p.sku IN ('ELE-101', 'ELE-105', 'OFF-201')
 ORDER BY p.sku;
 SELECT count(*) AS ventas_registradas FROM venta;
-RESET ROLE;
 
 -- Prueba 4: reporte de valoración del Almacén Central con margen de 10 % ---
 SET ROLE db_admin;
 DO $$ BEGIN RAISE NOTICE 'Prueba 4 (%): reporte de valoración y reabastecimiento del almacén 1 con margen de 10 %%', current_user; END $$;
 
 SELECT * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);
-RESET ROLE;
 
 -- Prueba 5: transferencia de 5 unidades del almacén 1 al 2 ----------------
 SET ROLE db_admin;
@@ -1316,7 +1401,6 @@ SELECT m.movimiento_id, m.almacen_id, m.tipo, m.cantidad, m.transferencia_id
 FROM movimiento_inventario m
 WHERE m.transferencia_id IS NOT NULL
 ORDER BY m.movimiento_id;
-RESET ROLE;
 
 -- Prueba 6: transferencia de 5000 unidades (más de lo que hay) ------------
 SET ROLE db_admin;
@@ -1329,8 +1413,11 @@ DECLARE
     v_transferencia_id INT;
 BEGIN
     CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000, v_transferencia_id);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN raise_exception THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
 ROLLBACK;
 
@@ -1340,7 +1427,6 @@ FROM inventario i JOIN almacen a USING (almacen_id)
 WHERE i.producto_id = (SELECT producto_id FROM producto WHERE sku = 'ELE-101')
 ORDER BY i.almacen_id;
 SELECT count(*) AS transferencias_registradas FROM transferencia;
-RESET ROLE;
 
 
 -- =========================================================================
@@ -1355,15 +1441,16 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 7 (%): consulta de existencias de un gestor asi
 SELECT i.almacen_id, p.sku, p.nombre, i.cantidad, i.stock_minimo
 FROM inventario i JOIN producto p USING (producto_id)
 ORDER BY i.almacen_id, p.sku;
-RESET ROLE;
 
 -- Prueba 8: el gestor no ve ni modifica otra bodega -----------------------
 SET ROLE usr_gestor_norte;
 DO $$ BEGIN RAISE NOTICE 'Prueba 8 (%): el gestor del Almacén Norte intenta consultar y actualizar el Almacén Central (ID 1)', current_user; END $$;
 
 SELECT * FROM inventario WHERE almacen_id = 1;             -- 0 filas
+-- dentro de una transacción que se revierte, por si el RLS fallara
+BEGIN;
 UPDATE inventario SET cantidad = 0 WHERE almacen_id = 1;   -- UPDATE 0
-RESET ROLE;
+ROLLBACK;
 
 -- Prueba 9: venta de 2 unidades en la sucursal del gestor -----------------
 SET ROLE usr_gestor_norte;
@@ -1382,7 +1469,6 @@ WHERE p.sku = 'ACC-301';
 SELECT m.movimiento_id, m.almacen_id, m.tipo, m.cantidad, m.venta_id, m.usuario
 FROM movimiento_inventario m
 WHERE m.venta_id IS NOT NULL;
-RESET ROLE;
 
 -- Prueba 10: un rol operativo no puede ejecutar los reportes --------------
 -- Corre con el cajero (operador_almacen): el enunciado da a inventory_manager
@@ -1393,10 +1479,12 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 10 (%): un rol operativo sin permisos analític
 DO $$
 BEGIN
     PERFORM * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
-RESET ROLE;
 
 
 -- =========================================================================
@@ -1411,10 +1499,12 @@ DO $$
 BEGIN
     INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
     VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
-RESET ROLE;
 
 -- Prueba 12: el auditor consulta los movimientos --------------------------
 SET ROLE auditor;
@@ -1434,14 +1524,12 @@ JOIN almacen a  USING (almacen_id)
 JOIN producto p USING (producto_id)
 ORDER BY m.movimiento_id DESC
 LIMIT 5;
-RESET ROLE;
 
 -- Prueba 13: el auditor ejecuta el reporte de rotación --------------------
 SET ROLE auditor;
 DO $$ BEGIN RAISE NOTICE 'Prueba 13 (%): reporte de rotación de Electrónica en el primer trimestre de 2026', current_user; END $$;
 
 SELECT * FROM sp_reporte_rotacion_inventario('2026-01-01'::DATE, '2026-03-31'::DATE, 2);
-RESET ROLE;
 
 -- Prueba 14: el reporte de rotación rechaza fechas al revés ---------------
 SET ROLE auditor;
@@ -1453,12 +1541,14 @@ DECLARE
     v_contexto TEXT;
 BEGIN
     PERFORM * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    GET STACKED DIAGNOSTICS v_contexto = PG_EXCEPTION_CONTEXT;
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
-    RAISE NOTICE 'CONTEXT: %', split_part(v_contexto, E'\n', 1);
+EXCEPTION
+    WHEN raise_exception THEN
+        GET STACKED DIAGNOSTICS v_contexto = PG_EXCEPTION_CONTEXT;
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+        RAISE NOTICE 'CONTEXT: %', split_part(v_contexto, E'\n', 1);
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
-RESET ROLE;
 
 -- Prueba 15: el auditor no puede vender ni transferir ---------------------
 SET ROLE auditor;
@@ -1469,8 +1559,11 @@ DECLARE
     v_venta_id INT;
 BEGIN
     CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1], v_venta_id);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
 
 DO $$
@@ -1478,7 +1571,10 @@ DECLARE
     v_transferencia_id INT;
 BEGIN
     CALL sp_transferir_inventario(1, 2, 'ELE-101', 1, v_transferencia_id);  -- debe fallar
-EXCEPTION WHEN OTHERS THEN
-    RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+EXCEPTION
+    WHEN insufficient_privilege THEN
+        RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
+    WHEN OTHERS THEN
+        RAISE NOTICE 'ERROR inesperado: %', SQLERRM;
 END $$;
 RESET ROLE;

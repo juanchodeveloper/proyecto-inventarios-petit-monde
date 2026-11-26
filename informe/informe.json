@@ -87,12 +87,17 @@
         [
           "Resultado de la prueba 4",
           "Pide que el Reporte 1 devuelva también el stock promedio y las unidades de salida, que la definición del reporte no incluye",
-          "Se agregan las dos columnas, calculadas sobre los últimos 90 días en cada almacén"
+          "Se agregan las dos columnas, calculadas sobre los 90 días que terminan en el último movimiento registrado, para que el resultado no cambie según el día de ejecución"
         ],
         [
           "Temporada alta",
           "Indica un incremento de hasta un 250 %",
           "Se dimensiona con el peor caso, 3.5 veces el volumen normal"
+        ],
+        [
+          "Nombres de tablas",
+          "Escribe «productos» y «movimientos_inventario», en plural",
+          "Las tablas van en singular (producto, movimiento_inventario), igual que el resto del esquema; por eso el error de la prueba 11 dice «table producto»"
         ]
       ]
     },
@@ -360,6 +365,10 @@
           "No se borra un proveedor, almacén o producto con datos asociados; al borrar una venta se borra su detalle"
         ],
         [
+          "CHECK de ubicación y de tipo de movimiento; índices únicos parciales en movimiento_inventario",
+          "Pasillo y estante se llenan juntos; una venta solo genera salidas, una por producto, y una transferencia exactamente una salida y una entrada"
+        ],
+        [
           "Índices en todas las llaves foráneas y en (producto_id, fecha) y (almacen_id, fecha)",
           "PostgreSQL no indexa las llaves foráneas por su cuenta, y los reportes filtran por esas columnas"
         ]
@@ -545,14 +554,14 @@
           "orden_compra",
           "S, I, U, D",
           "S",
-          "S",
+          "—",
           "—"
         ],
         [
           "orden_compra_detalle",
           "S, I, U, D",
           "S",
-          "S",
+          "—",
           "—"
         ],
         [
@@ -566,7 +575,7 @@
           "proveedor",
           "S, I, U, D",
           "S",
-          "S",
+          "—",
           "—"
         ],
         [
@@ -615,7 +624,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Fuera de db_admin, nadie puede borrar. Las ventas, las transferencias y los movimientos son historia, y un error se corrige registrando un movimiento nuevo. inventory_manager lee, inserta y actualiza productos y existencias, como pide el enunciado, y solo consulta las órdenes de compra que usa el Reporte 1. El cajero solo puede cambiar la columna cantidad del inventario y no ve costos ni proveedores. La vista v_inventario_valorizado se creó con security_invoker = true para que respete el RLS de quien la consulta."
+      "texto": "Fuera de db_admin, nadie puede borrar. Las ventas, las transferencias y los movimientos son historia, y un error se corrige registrando un movimiento nuevo. inventory_manager lee, inserta y actualiza productos y existencias, como pide el enunciado, y solo consulta las órdenes de compra que usa el Reporte 1. El auditor solo lee lo que usan los reportes y el historial de movimientos, como dice la Fase 2, así que no ve proveedores ni órdenes de compra. El cajero solo puede cambiar la columna cantidad del inventario y no ve costos ni proveedores. La vista v_inventario_valorizado se creó con security_invoker = true para que respete el RLS de quien la consulta."
     },
     {
       "tipo": "h2",
@@ -696,7 +705,7 @@
     },
     {
       "tipo": "p",
-      "texto": "fn_registrar_reporte es una función SECURITY DEFINER que solo inserta una fila en la bitácora de reportes. Con ella el auditor deja registro de los reportes que ejecuta sin tener permiso de INSERT sobre ninguna tabla."
+      "texto": "fn_registrar_reporte es una función SECURITY DEFINER que solo inserta una fila en la bitácora de reportes. Con ella el auditor deja registro de los reportes que ejecuta sin tener permiso de INSERT sobre ninguna tabla. El usuario no se recibe como parámetro, porque se podría falsificar: la función lo toma de la sesión."
     },
     {
       "tipo": "p",
@@ -784,7 +793,7 @@
         [
           "movimiento_inventario, venta",
           "fn_almacen_autorizado(almacen_id)",
-          "WITH CHECK exige además usuario = current_user"
+          "WITH CHECK exige además usuario = current_user; en movimientos, la venta o transferencia referida debe ser del mismo almacén"
         ],
         [
           "orden_compra",
@@ -947,7 +956,15 @@
         ],
         [
           "Copia fuera de sitio",
-          "Un disco o NAS de al menos 1 TB en la Bodega Norte (San José)"
+          "Un servidor con disco de al menos 1 TB en la Bodega Norte (San José), con PostgreSQL instalado para usarlo como reemplazo"
+        ],
+        [
+          "Versión en producción",
+          "PostgreSQL 17 o superior, porque los respaldos incrementales existen desde esa versión"
+        ],
+        [
+          "Discos",
+          "RAID con caché protegida por batería, para que fsync sea confiable con apagones"
         ],
         [
           "Velocidad de disco al restaurar",
@@ -959,13 +976,13 @@
         ],
         [
           "Tamaño de un respaldo completo",
-          "1.6 GB (1.2 GB de tablas y 0.4 GB de índices) más 4 GB por mes, sin compresión"
+          "1.6 GB (1.2 GB de tablas y 0.4 GB de índices) más 4 GB por mes"
         ]
       ]
     },
     {
       "tipo": "p",
-      "texto": "También encontramos una diferencia en los datos: entre 15 000 y 20 000 transacciones de 2 a 5 KB generan de 30 a 100 MB de WAL al día, pero el enunciado declara de 100 a 150 MB. Usamos el valor declarado porque es el mayor."
+      "texto": "Sobre el volumen de WAL: entre 15 000 y 20 000 transacciones de 2 a 5 KB dan de 30 a 100 MB al día, y el enunciado declara de 100 a 150 MB, que además incluye las imágenes de página completa y los índices. Usamos el valor declarado, que es el mayor."
     },
     {
       "tipo": "h2",
@@ -973,11 +990,11 @@
     },
     {
       "tipo": "p",
-      "texto": "En temporada alta el WAL real llega a 525 MB por día, unos 33 MB por hora de operación, así que un segmento de 16 MB tarda unos 29 minutos en llenarse. Si el segmento se archivara solo al llenarse, el RPO de 15 minutos no se cumpliría. Por eso proponemos archive_timeout = 5 min, que cierra y archiva el segmento cada 5 minutos aunque no esté lleno. El costo es que cada segmento se archiva con sus 16 MB: en el peor caso son 288 segmentos diarios, 4.61 GB por día y 64.5 GB en 14 días."
+      "texto": "En temporada alta el WAL real llega a 525 MB por día, unos 33 MB por hora de operación, así que un segmento de 16 MB tarda unos 29 minutos en llenarse. Si el segmento se archivara solo al llenarse, el RPO de 15 minutos no se cumpliría. Por eso proponemos archive_timeout = 5 min, que cierra y archiva el segmento cada 5 minutos aunque no esté lleno. El costo es que cada segmento se archiva con sus 16 MB: en el peor caso son 288 segmentos diarios, 4.61 GB por día y 96.8 GB en 21 días. Se guardan 21 días para que el WAL alcance a llevar al presente el más viejo de los tres completos semanales."
     },
     {
       "tipo": "p",
-      "texto": "La Tabla 13 muestra la ocupación del disco de respaldos con la retención propuesta, en el peor caso y sin compresión. Los incrementales salen del dato del enunciado, según el cual 14 días de incrementales ocupan 1.5 veces un respaldo completo, multiplicado por 3.5 para la temporada alta."
+      "texto": "La Tabla 13 muestra la ocupación del disco de respaldos con la retención propuesta, en el peor caso y sin contar la compresión. Los incrementales salen del dato del enunciado, según el cual 14 días de incrementales ocupan 1.5 veces un respaldo completo, multiplicado por 3.5 para la temporada alta."
     },
     {
       "tipo": "tabla",
@@ -988,7 +1005,7 @@
         "3 semanales",
         "6 mensuales",
         "Incrementales (14 días)",
-        "WAL (14 días)",
+        "WAL (21 días)",
         "Total",
         "% de 1 TB"
       ],
@@ -1020,9 +1037,9 @@
           "4.8",
           "1.6",
           "8.4",
-          "64.5",
-          "79.3",
-          "7.9 %"
+          "96.8",
+          "111.6",
+          "11.2 %"
         ],
         [
           "6",
@@ -1030,9 +1047,9 @@
           "76.8",
           "93.6",
           "134.4",
-          "64.5",
-          "369.3",
-          "36.9 %"
+          "96.8",
+          "401.6",
+          "40.2 %"
         ],
         [
           "12",
@@ -1040,9 +1057,9 @@
           "148.8",
           "237.6",
           "260.4",
-          "64.5",
-          "711.3",
-          "71.1 %"
+          "96.8",
+          "743.6",
+          "74.4 %"
         ],
         [
           "18",
@@ -1050,22 +1067,19 @@
           "220.8",
           "381.6",
           "386.4",
-          "64.5",
-          "1 053.3",
-          "105.3 %"
+          "96.8",
+          "1 085.6",
+          "108.6 %"
         ]
       ]
     },
     {
       "tipo": "p",
-      "texto": "Ninguna retención fija aguanta indefinidamente, porque cada respaldo completo crece 4 GB al mes. Sin compresión, el disco llega al 80 % en el mes 14 y se llena en el mes 18; con una compresión de 1.74:1 se mantiene bajo el 80 % hasta el mes 24. Por eso el plan incluye alertas, purga automática y compresión zstd."
+      "texto": "La tabla no cuenta la compresión zstd que usa el plan, para quedarse en el peor caso. Así, el disco llegaría al 80 % en el mes 13 y se llenaría en el mes 17. Ninguna retención fija aguanta indefinidamente, porque cada respaldo completo crece 4 GB al mes. Para seguir bajo el 80 % hasta el mes 24, la compresión tiene que lograr al menos 1.78:1; si al medirla da menos, hay que ampliar el disco antes del mes 13. Por eso el plan incluye alertas y purga automática."
     },
     {
       "tipo": "p",
-      "texto": "Para el RTO calculamos el peor día, un sábado, cuando hay que combinar el respaldo completo del domingo con seis incrementales y reproducir hasta un día de WAL. Con el disco a 100 MB/s, la lectura y escritura toma unos 36 minutos en el mes 12 y unos 70 minutos en el mes 24, dentro de las 2 horas. Copiar un respaldo completo en la ventana nocturna de 8 horas requiere 13.8 Mbps en el mes 12 y 27.1 Mbps en el mes 24, mientras que el WAL continuo necesita unos 427 kbps de promedio."
-    },
-    {
-      "tipo": "salto"
+      "texto": "Para el RTO calculamos el peor día, un viernes, cuando hay que combinar el respaldo completo del fin de semana con seis incrementales y reproducir hasta un día de WAL. Con el disco a 100 MB/s, la lectura y escritura toma unos 36 minutos en el mes 12 y unos 70 minutos en el mes 24. A eso se suman la detección de la falla, la extracción de los archivos tar y la reproducción del WAL; con una reserva de 45 minutos para esos pasos, el total queda en unos 80 minutos en el mes 12 y 115 en el mes 24, dentro de las 2 horas. El WAL sale cada 5 minutos y se reenvía de forma continua a la Bodega Norte (unos 427 kbps), así que la pérdida queda por debajo de los 15 minutos del RPO. Copiar un respaldo completo en la ventana nocturna de 8 horas requiere 13.8 Mbps en el mes 12 y 27.1 Mbps en el mes 24."
     },
     {
       "tipo": "h2",
@@ -1094,14 +1108,14 @@
         [
           "Política de respaldos completos (Full)",
           "Establece el punto base de restauración física de catálogos e información histórica.",
-          "Semanal, con pg_basebackup -Ft --compress=server-zstd --max-rate=<límite> y -X stream, que incluye el WAL necesario para que el respaldo sea consistente. El primer completo después del cierre de mes se conserva como respaldo mensual.",
-          "Domingo de 00:00 a 6:00, después del pico del sábado en la mañana y fuera de los días hábiles de cierre de mes."
+          "Semanal, con pg_basebackup -Ft --compress=server-zstd --max-rate=<límite> y -X stream, que incluye el WAL necesario para que el respaldo sea consistente. El completo del primer fin de semana después del segundo día hábil del mes se conserva como respaldo mensual.",
+          "Sábado de 22:00 a domingo 6:00 (8 horas), después del pico del sábado en la mañana y fuera de los días hábiles de cierre."
         ],
         [
           "Política de respaldos incrementales",
           "Captura las modificaciones diarias optimizando el espacio de almacenamiento.",
-          "Diario, con pg_basebackup --incremental=<manifiesto del respaldo anterior> y summarize_wal = on, requisito de los respaldos incrementales que PostgreSQL trae desde la versión 17. Para restaurar, pg_combinebackup arma un respaldo completo sintético.",
-          "Lunes a sábado a las 23:00, después del cierre de operaciones (22:00)."
+          "Diario, con pg_basebackup --incremental=<manifiesto del respaldo anterior> y summarize_wal = on (PostgreSQL 17 o superior). Para restaurar, pg_combinebackup arma un respaldo completo sintético.",
+          "Domingo a viernes a las 23:00, después del cierre de operaciones (22:00) y sin chocar con el completo del sábado."
         ],
         [
           "Bitácoras de transacción (WAL)",
@@ -1112,8 +1126,8 @@
         [
           "Ubicación y retención",
           "Previene la pérdida total de los respaldos ante fallos físicos del servidor principal.",
-          "Tres copias sin nube: el servidor principal, el servidor de respaldos de la sede central (1 TB, con RAID) y una copia fuera de sitio en la Bodega Norte, que recibe el WAL de forma continua y los respaldos cada noche con límite de ancho de banda. Alerta al 80 % del disco (800 GB) y purga automática de lo vencido.",
-          "Envío de respaldos de 22:00 a 6:00; el WAL, continuo. Prueba de restauración mensual en la Bodega Norte, el primer domingo después del cierre."
+          "Tres copias sin nube: el servidor principal, el servidor de respaldos de la sede central (1 TB, con RAID) y una copia fuera de sitio en la Bodega Norte, que recibe el WAL de forma continua y los respaldos cada noche con límite de ancho de banda. Alertas cuando el disco llega al 80 % (800 GB) y cuando el archivado del WAL falla (pg_stat_archiver), y purga automática de lo vencido.",
+          "Envío de respaldos de 22:00 a 6:00; el WAL, continuo. Prueba de restauración mensual en la Bodega Norte, el fin de semana del respaldo mensual."
         ]
       ]
     },
@@ -1137,25 +1151,25 @@
           "Política de respaldos completos (Full)",
           "3 semanales (21 días) y 6 mensuales en la sede central.",
           "Mitiga R-01: es la base de cualquier restauración después de una corrupción física. Los mensuales también apoyan R-03, porque permiten revisar un estado pasado.",
-          "En el mes 12 los semanales ocupan 148.8 GB y los mensuales 237.6 GB. --max-rate limita el uso del canal de subida y server-zstd comprime antes de transmitir. Un completo de 49.6 GB cabe en la ventana nocturna con 13.8 Mbps, sin tocar las 16 horas de operación."
+          "En el mes 12 los semanales ocupan 148.8 GB y los mensuales 237.6 GB. --max-rate limita el uso del canal de subida y server-zstd comprime antes de transmitir. Un completo de 49.6 GB cabe en la ventana de 8 horas con 13.8 Mbps, sin tocar las 16 horas de operación."
         ],
         [
           "Política de respaldos incrementales",
           "14 días.",
           "Mitiga R-05: la cadena nunca pasa de seis incrementales, lo que acorta la restauración y protege el RTO de 2 horas.",
-          "Ocupan 1.5 veces un completo cada 14 días; en temporada alta son 260.4 GB en el mes 12. La restauración del peor día toma unos 36 minutos de lectura y escritura. Cada incremental copia solo los bloques que cambiaron, por lo que se transfiere mucho menos que con un completo."
+          "Ocupan 1.5 veces un completo cada 14 días; en temporada alta son 260.4 GB en el mes 12. La restauración del peor día queda en unos 80 minutos (mes 12). Cada incremental copia solo los bloques que cambiaron, por lo que se transfiere mucho menos que con un completo."
         ],
         [
           "Bitácoras de transacción (WAL)",
-          "14 días, que es la ventana para recuperar la base a cualquier minuto (PITR).",
+          "21 días, para cubrir el completo semanal más viejo; el PITR se puede hacer a cualquier minuto de ese periodo.",
           "Mitiga R-02: el WAL sale del servidor cada 5 minutos como máximo, por debajo del RPO de 15. También apoya R-03, porque con recovery_target_time se puede volver al minuto anterior a un error humano.",
           "En temporada alta un segmento tarda unos 29 minutos en llenarse; sin archive_timeout no se cumpliría el RPO. El costo es de 4.61 GB diarios. Si un apagón deja el disco intacto, la recuperación de PostgreSQL conserva las transacciones confirmadas. Una transferencia se confirma en un solo COMMIT, así que un PITR la recupera completa o no la recupera."
         ],
         [
           "Ubicación y retención",
-          "En la Bodega Norte, lo necesario para recuperar 14 días: 3 completos, los incrementales y el WAL (473.7 GB en el mes 12). Los mensuales quedan solo en la sede central.",
+          "En la Bodega Norte, lo necesario para recuperar 21 días: 3 completos, los incrementales y el WAL (506.0 GB en el mes 12). Los mensuales quedan solo en la sede central.",
           "Mitiga R-04: si se pierde el servidor de respaldos o toda la sede central, queda otra copia en otra ciudad. La prueba mensual de restauración también ataca R-05.",
-          "El negocio prohíbe la nube, así que la copia externa va a la otra sede de la empresa. Si se pierde la sede central, se restaura en la Bodega Norte con la copia local, sin pasar 50 GB por el canal limitado. Las alertas y la purga respetan el umbral de 1 TB; antes del mes 14 hay que activar la compresión o ampliar el disco."
+          "El negocio prohíbe la nube, así que la copia externa va a la otra sede de la empresa. Si se pierde la sede central, se restaura en el servidor de la Bodega Norte con la copia local, sin pasar 50 GB por el canal limitado. La alerta del archivado evita que el WAL se acumule en el servidor principal si el disco de respaldos o la red fallan. Las alertas y la purga respetan el umbral de 1 TB."
         ]
       ]
     },
@@ -1167,8 +1181,8 @@
       "tipo": "vinetas",
       "items": [
         "En los picos de venta (12:00 a 14:00, 17:00 a 19:00 y los sábados en la mañana) no corre ningún respaldo pesado; de día solo se archiva el WAL, que mueve muy poco volumen.",
-        "Durante los cuatro días hábiles de cierre de mes, cuando gerencia y auditoría ejecutan los reportes masivos, los completos van el domingo y los incrementales de noche. El respaldo mensual se toma después de esos días, con el mes ya cerrado.",
-        "Para los apagones de la época lluviosa, fsync y synchronous_commit evitan que se corrompan las transacciones confirmadas. Recomendamos una UPS en el servidor principal y en el de respaldos para que el archivado del WAL no se interrumpa.",
+        "Durante los cuatro días hábiles de cierre de mes, cuando gerencia y auditoría ejecutan los reportes masivos, los completos van en la noche del sábado y los incrementales a las 23:00. El respaldo mensual se toma después del segundo día hábil del mes, con el mes ya cerrado.",
+        "Para los apagones de la época lluviosa, fsync y synchronous_commit, junto con la caché del RAID protegida, evitan que se corrompan las transacciones confirmadas. Recomendamos una UPS en el servidor principal y en el de respaldos para que el archivado del WAL no se interrumpa.",
         "La mercadería en tránsito no se modela: la base registra la transferencia completa en el COMMIT, aunque el camión todavía vaya por la autopista. Un estado «en tránsito» sería un cambio al esquema que el enunciado no pide."
       ]
     },
@@ -1179,7 +1193,7 @@
     {
       "tipo": "numerada",
       "items": [
-        "Se toman el último respaldo completo y sus incrementales, en la sede central o en la Bodega Norte, según el tipo de desastre.",
+        "Se toman el último respaldo completo y sus incrementales, en la sede central o en la Bodega Norte según el tipo de desastre, y se extraen de sus archivos tar.",
         "pg_combinebackup arma un respaldo completo sintético en el directorio de destino.",
         "Se configuran restore_command, para leer el WAL archivado, y recovery_target_time si se quiere volver a un minuto específico.",
         "Se arranca PostgreSQL, que reproduce el WAL hasta el punto indicado y queda listo para operar."

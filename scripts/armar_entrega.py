@@ -14,6 +14,8 @@ CONFIGURACION = [
 PRUEBAS = ("07_pruebas.sql", "7. Pruebas funcionales 1 a 15")
 
 ENCABEZADO = """\
+SET client_encoding = 'UTF8';   -- el archivo está en UTF-8 (tildes y eñes)
+
 -- =====================================================================
 -- Instituto Tecnológico de Costa Rica
 -- Escuela de Administración de Tecnologías de Información

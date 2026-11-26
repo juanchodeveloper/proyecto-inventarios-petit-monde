@@ -9,8 +9,10 @@ SET search_path TO inventario;
 
 -- Limpieza para poder correr el script otra vez ---------------------------
 
--- Los roles son de todo el servidor. Si ya existen, sus objetos pasan a postgres
--- (para no borrar tablas), se les quitan los permisos y se eliminan.
+-- Los roles son de todo el servidor. Si ya existen, sus objetos de esta base pasan
+-- a postgres (para no borrar tablas), se les quitan los permisos y se eliminan.
+-- Si otra base del mismo servidor los usa (por ejemplo, otro proyecto con los
+-- mismos nombres de rol), no se pueden borrar: se conservan y se reconfiguran abajo.
 DO $$
 DECLARE
     r TEXT;
@@ -22,25 +24,48 @@ BEGIN
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
             EXECUTE format('REASSIGN OWNED BY %I TO CURRENT_USER', r);
             EXECUTE format('DROP OWNED BY %I', r);
-            EXECUTE format('DROP ROLE %I', r);
+            BEGIN
+                EXECUTE format('DROP ROLE %I', r);
+            EXCEPTION WHEN dependent_objects_still_exist THEN
+                RAISE NOTICE 'El rol % se usa en otra base del servidor; se conserva.', r;
+            END;
         END IF;
     END LOOP;
 END $$;
 
 -- Roles de grupo y usuarios -----------------------------------------------
 
+-- Se crean los que no existen y después se fijan sus atributos y membresías,
+-- así queda igual aunque algún rol se haya conservado.
+DO $$
+DECLARE
+    r TEXT;
+BEGIN
+    FOREACH r IN ARRAY ARRAY['db_admin', 'inventory_manager', 'auditor', 'operador_almacen',
+                             'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
+                             'usr_gestor_regional', 'usr_cajero_norte']
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            EXECUTE format('CREATE ROLE %I', r);
+        END IF;
+    END LOOP;
+END $$;
+
 -- CREATEROLE y BYPASSRLS no se heredan: se usan con SET ROLE db_admin
-CREATE ROLE db_admin          NOLOGIN CREATEROLE BYPASSRLS;
-CREATE ROLE inventory_manager NOLOGIN;
-CREATE ROLE auditor           NOLOGIN;
-CREATE ROLE operador_almacen  NOLOGIN;
+ALTER ROLE db_admin          NOLOGIN CREATEROLE BYPASSRLS;
+ALTER ROLE inventory_manager NOLOGIN;
+ALTER ROLE auditor           NOLOGIN;
+ALTER ROLE operador_almacen  NOLOGIN;
 
 -- Usuarios de prueba; la contraseña no se deja en el script
-CREATE ROLE usr_admin           LOGIN IN ROLE db_admin;
-CREATE ROLE usr_gestor_central  LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_gestor_norte    LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_gestor_regional LOGIN IN ROLE inventory_manager;
-CREATE ROLE usr_cajero_norte    LOGIN IN ROLE operador_almacen;
+ALTER ROLE usr_admin           LOGIN;
+ALTER ROLE usr_gestor_central  LOGIN;
+ALTER ROLE usr_gestor_norte    LOGIN;
+ALTER ROLE usr_gestor_regional LOGIN;
+ALTER ROLE usr_cajero_norte    LOGIN;
+GRANT db_admin          TO usr_admin;
+GRANT inventory_manager TO usr_gestor_central, usr_gestor_norte, usr_gestor_regional;
+GRANT operador_almacen  TO usr_cajero_norte;
 
 -- Desde PostgreSQL 16, CREATEROLE necesita ADMIN OPTION para administrar un rol.
 -- db_admin puede manejar estos roles sin heredar sus permisos.
@@ -109,9 +134,11 @@ GRANT SELECT ON v_inventario_valorizado TO inventory_manager;
 
 -- auditor -----------------------------------------------------------------
 
-GRANT SELECT ON categoria, subcategoria, proveedor, almacen, producto, inventario,
-                orden_compra, orden_compra_detalle, venta, venta_detalle,
-                transferencia, movimiento_inventario, v_inventario_valorizado
+-- Solo lectura sobre lo que usan los reportes y el historial de movimientos
+-- (Fase 2: "solo lectura sobre reportes y movimientos"); no ve proveedores ni compras
+GRANT SELECT ON categoria, subcategoria, almacen, producto, inventario,
+                venta, venta_detalle, transferencia, movimiento_inventario,
+                v_inventario_valorizado
     TO auditor;
 
 -- operador_almacen --------------------------------------------------------

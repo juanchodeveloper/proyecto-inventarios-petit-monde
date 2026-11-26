@@ -41,11 +41,13 @@ PostgreSQL agrega esa condición por su cuenta a cada consulta del usuario, así
 | Tabla | Política operativa | Detalle |
 |---|---|---|
 | `inventario` | por `almacen_id` | `USING` y `WITH CHECK` |
-| `movimiento_inventario` | por `almacen_id` | igual |
+| `movimiento_inventario` | por `almacen_id` | Además, un movimiento solo puede apuntar a una venta o transferencia de su mismo almacén, porque las llaves foráneas no pasan por el RLS. El cajero tiene su propia política y no puede referir transferencias |
 | `venta` | por `almacen_id` | igual |
 | `orden_compra` | por `almacen_id` | solo `inventory_manager` |
 | `venta_detalle` | si su venta es visible | `EXISTS` sobre `venta`, que a su vez pasa por su RLS |
 | `orden_compra_detalle` | si su orden es visible | `EXISTS` sobre `orden_compra` |
+
+El auditor tiene políticas de lectura sobre `inventario`, `movimiento_inventario`, `venta`, `venta_detalle` y `transferencia`; no lee órdenes de compra.
 | `transferencia` | ver: origen **o** destino propio; registrar: origen **y** destino propios | dos políticas separadas |
 | `usuario_almacen` | cada usuario ve solo su fila | `usuario = current_user` |
 

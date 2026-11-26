@@ -10,6 +10,7 @@ CREATE TABLE usuario_almacen (
     almacen_id  INT NOT NULL REFERENCES almacen (almacen_id) ON DELETE CASCADE,
     CONSTRAINT pk_usuario_almacen PRIMARY KEY (usuario, almacen_id)
 );
+CREATE INDEX ix_usuario_almacen_almacen ON usuario_almacen (almacen_id);
 ALTER TABLE usuario_almacen OWNER TO db_admin;
 
 INSERT INTO usuario_almacen (usuario, almacen_id) VALUES
@@ -76,10 +77,32 @@ CREATE POLICY pol_inventario_sucursal ON inventario
     USING      (fn_almacen_autorizado(almacen_id))
     WITH CHECK (fn_almacen_autorizado(almacen_id));
 
+-- Un movimiento solo puede apuntar a una venta o transferencia de su mismo
+-- almacén (las llaves foráneas no pasan por el RLS). El cajero no ve las
+-- transferencias, así que sus movimientos no pueden referirlas.
 CREATE POLICY pol_movimiento_sucursal ON movimiento_inventario
-    FOR ALL TO inventory_manager, operador_almacen
+    FOR ALL TO inventory_manager
     USING      (fn_almacen_autorizado(almacen_id))
-    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user);
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user
+                AND (venta_id IS NULL
+                     OR EXISTS (SELECT 1 FROM venta v
+                                WHERE v.venta_id = movimiento_inventario.venta_id
+                                  AND v.almacen_id = movimiento_inventario.almacen_id))
+                AND (transferencia_id IS NULL
+                     OR EXISTS (SELECT 1 FROM transferencia t
+                                WHERE t.transferencia_id = movimiento_inventario.transferencia_id
+                                  AND movimiento_inventario.almacen_id
+                                      IN (t.almacen_origen_id, t.almacen_destino_id))));
+
+CREATE POLICY pol_movimiento_cajero ON movimiento_inventario
+    FOR ALL TO operador_almacen
+    USING      (fn_almacen_autorizado(almacen_id))
+    WITH CHECK (fn_almacen_autorizado(almacen_id) AND usuario = current_user
+                AND transferencia_id IS NULL
+                AND (venta_id IS NULL
+                     OR EXISTS (SELECT 1 FROM venta v
+                                WHERE v.venta_id = movimiento_inventario.venta_id
+                                  AND v.almacen_id = movimiento_inventario.almacen_id)));
 
 CREATE POLICY pol_venta_sucursal ON venta
     FOR ALL TO inventory_manager, operador_almacen
@@ -121,5 +144,3 @@ CREATE POLICY pol_movimiento_auditor    ON movimiento_inventario FOR SELECT TO a
 CREATE POLICY pol_venta_auditor         ON venta                 FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_venta_detalle_auditor ON venta_detalle         FOR SELECT TO auditor USING (true);
 CREATE POLICY pol_transferencia_auditor ON transferencia         FOR SELECT TO auditor USING (true);
-CREATE POLICY pol_orden_compra_auditor  ON orden_compra          FOR SELECT TO auditor USING (true);
-CREATE POLICY pol_ocd_auditor           ON orden_compra_detalle  FOR SELECT TO auditor USING (true);
