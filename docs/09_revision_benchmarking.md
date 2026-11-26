@@ -28,7 +28,7 @@ Lo que este proyecto ya hacía mejor que la referencia y se conserva: el script 
 
 El segundo punto confirma algo que ya estaba identificado: esas dos columnas del Reporte 1 dependen del día en que se ejecuta. Se revisa en la fase siguiente.
 
-## 3. Revisión con los agentes de backend-design (Fase 9b)
+## 3. Revisión con los agentes de backend-design (Fase 10)
 
 Se revisó el código con tres agentes: esquema, seguridad y escenarios de falla. Lo que se corrigió:
 

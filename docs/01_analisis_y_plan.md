@@ -124,8 +124,10 @@ Entrega: **29/11/2026**. Se trabaja un poco cada día; cada fase va en su propia
 | 26/11 | `fase-5/pruebas` + `fase-6/respaldos` | Pruebas 1 a 15 por rol y cálculos del cuadro de respaldos |
 | 27/11 | `fase-7/entrega-informe` | Script .sql único y documento técnico con la plantilla del TEC |
 | 28/11 | `fase-8/revision-cumplimiento` | Revisión contra el enunciado y funcionamiento del script en psql y pgAdmin |
-| 28/11 | `fase-9/revision-detalles` | Revisión de detalles, redacción y estética del código y del informe |
-| 29/11 | `fase-10/entrega` | .zip final y entrega |
+| 24/11 | `fase-9/revision-detalles` | Revisión de detalles y comparación con el Proyecto 2 |
+| 26/11 | `fase-10/revision-backend` | Revisión con los agentes de backend-design y correcciones |
+| 27/11 | `fase-11/revision-chatgpt` | Revisión cruzada con ChatGPT |
+| 29/11 | `fase-12/entrega` | .zip final y entrega |
 
 ```
 sql/        scripts por partes (se unen en un solo .sql para la entrega)
