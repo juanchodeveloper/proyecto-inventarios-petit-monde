@@ -26,7 +26,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Este informe documenta lo que piden los requisitos de entrega: el análisis de normalización, la matriz de permisos RBAC, la arquitectura y las pruebas de las políticas de RLS, y el cuadro de recuperación y respaldos. El código completo, con los datos de prueba, los procedimientos almacenados y las pruebas 1 a 15, está en el archivo Proyecto_III_Petit_Monde.sql que acompaña este documento. Ese archivo se ejecuta completo, conectado como postgres, con psql o con el Query Tool de pgAdmin. En las pruebas cuyo resultado esperado es un error, la instrucción va dentro de un bloque DO que muestra el mensaje del motor, para que el script no se detenga en el primer error y llegue hasta la prueba 15."
+      "texto": "El código completo, con los datos de prueba, las rutinas y las pruebas 1 a 15, está en el archivo Proyecto_III_Petit_Monde.sql. Se ejecuta completo, conectado como postgres, con psql o con el Query Tool de pgAdmin. En las pruebas cuyo resultado esperado es un error, la instrucción va dentro de un bloque DO que muestra el mensaje del motor, para que el script no se detenga y llegue hasta la prueba 15."
     },
     {
       "tipo": "p",
@@ -57,12 +57,12 @@
         [
           "Motor",
           "Usa @parámetros, RAISERROR, TRY...CATCH y CREATE SECURITY POLICY (SQL Server), pero los resultados esperados son mensajes de PostgreSQL",
-          "PostgreSQL 18. TRY...CATCH se implementa con bloques EXCEPTION, RAISERROR con RAISE EXCEPTION y las políticas con CREATE POLICY"
+          "PostgreSQL 18. Los reportes son funciones RETURNS TABLE que se llaman con SELECT, y la venta y la transferencia son procedimientos que se llaman con CALL. TRY...CATCH se implementa con bloques EXCEPTION, RAISERROR con RAISE EXCEPTION y las políticas con CREATE POLICY"
         ],
         [
           "Nombre del Reporte 1",
           "Lo titula sp_ReporteRotacionInventario, pero las pruebas 4 y 10 llaman a sp_reporte_valoracion_reabastecimiento",
-          "Se usa el nombre de las pruebas"
+          "Se usa el nombre de las pruebas. La tabla de ejemplo que acompaña al Reporte 1 muestra métricas de rotación, que son del Reporte 2"
         ],
         [
           "Prueba 10",
@@ -87,7 +87,12 @@
         [
           "Resultado de la prueba 4",
           "Pide que el Reporte 1 devuelva también el stock promedio y las unidades de salida, que la definición del reporte no incluye",
-          "Se agregan las dos columnas, calculadas sobre los 90 días que terminan en el último movimiento registrado, para que el resultado no cambie según el día de ejecución"
+          "Se agregan las dos columnas sobre un periodo supuesto de 90 días que termina en el último movimiento visible para quien ejecuta, para que el resultado no cambie según el día"
+        ],
+        [
+          "Índice de rotación",
+          "El Reporte 2 dice que lo calcula, pero no aparece en la salida esperada ni trae fórmula",
+          "Se agrega como última columna: salidas del periodo entre stock promedio"
         ],
         [
           "Temporada alta",
@@ -209,7 +214,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Una tabla está en FNBC cuando todos sus determinantes son claves candidatas. La Tabla 3 muestra la revisión de cada tabla del esquema."
+      "texto": "Una tabla está en FNBC cuando todo determinante es una superclave. La Tabla 3 muestra la revisión de cada tabla del esquema."
     },
     {
       "tipo": "tabla",
@@ -342,7 +347,7 @@
         ],
         [
           "TIMESTAMPTZ en fechas de eventos",
-          "Guarda el momento exacto con zona horaria"
+          "Guarda un instante exacto, que se muestra en la zona horaria de la sesión"
         ],
         [
           "VARCHAR(n) en textos",
@@ -395,7 +400,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Para validar el diseño reconstruimos el Anexo 1 con un JOIN de las tablas normalizadas y obtuvimos las seis filas con los mismos valores, incluidos el valor total, el estado y la última entrada calculados. En los siete productos, las entradas menos las salidas dan la cantidad actual. Las restricciones rechazaron los seis casos inválidos que probamos: stock óptimo menor que el mínimo, cantidad negativa, SKU repetido, precio menor que el costo, transferencia al mismo almacén y borrado de un proveedor con productos. Además, ya se puede registrar un proveedor o un almacén sin productos."
+      "texto": "Reconstruimos las seis filas del Anexo 1 con un JOIN de las tablas normalizadas y cotejamos existencias, valoración, estado del stock y última entrada. En los siete productos, las entradas menos las salidas dan la cantidad actual. Las restricciones rechazaron los seis casos inválidos que probamos: stock óptimo menor que el mínimo, cantidad negativa, SKU repetido, precio menor que el costo, transferencia al mismo almacén y borrado de un proveedor con productos. Además, ya se puede registrar un proveedor o un almacén sin productos."
     },
     {
       "tipo": "h1",
@@ -488,7 +493,7 @@
     },
     {
       "tipo": "p",
-      "texto": "La Tabla 6 se generó consultando el catálogo de PostgreSQL con las funciones has_table_privilege y has_column_privilege, por lo que muestra los permisos que quedaron aplicados en la base. S = SELECT, I = INSERT, U = UPDATE y D = DELETE. U(cantidad) es UPDATE solo de la columna cantidad, y S(sin costos) es SELECT de todas las columnas de producto menos costo_unitario."
+      "texto": "La Tabla 6 se generó consultando el catálogo de PostgreSQL con las funciones has_table_privilege y has_column_privilege, por lo que muestra los permisos que quedaron aplicados en la base. S = SELECT, I = INSERT, U = UPDATE y D = DELETE. U(cantidad) es UPDATE solo de la columna cantidad, y S(sin costos) es SELECT de todas las columnas de producto menos costo_unitario. En la vista, los permisos de db_admin son los del dueño; como tiene JOIN, no se puede modificar a través de ella."
     },
     {
       "tipo": "tabla",
@@ -568,7 +573,7 @@
           "producto",
           "S, I, U, D",
           "S, I, U",
-          "S",
+          "S(sin costos)",
           "S(sin costos)"
         ],
         [
@@ -617,14 +622,14 @@
           "v_inventario_valorizado (vista)",
           "S, I, U, D",
           "S",
-          "S",
+          "—",
           "—"
         ]
       ]
     },
     {
       "tipo": "p",
-      "texto": "Fuera de db_admin, nadie puede borrar. Las ventas, las transferencias y los movimientos son historia, y un error se corrige registrando un movimiento nuevo. inventory_manager lee, inserta y actualiza productos y existencias, como pide el enunciado, y solo consulta las órdenes de compra que usa el Reporte 1. El auditor solo lee lo que usan los reportes y el historial de movimientos, como dice la Fase 2, así que no ve proveedores ni órdenes de compra. El cajero solo puede cambiar la columna cantidad del inventario y no ve costos ni proveedores. La vista v_inventario_valorizado se creó con security_invoker = true para que respete el RLS de quien la consulta."
+      "texto": "Fuera de db_admin, nadie puede borrar. Las ventas, las transferencias y los movimientos son historia, y un error se corrige registrando un movimiento nuevo. inventory_manager lee, inserta y actualiza productos y existencias, como pide el enunciado, y solo consulta las órdenes de compra que usa el Reporte 1. El auditor solo lee lo que usa el Reporte 2 y el historial de movimientos, como dice la Fase 2; no ve costos, proveedores ni órdenes de compra, porque el Reporte 1 se le niega justamente por manejar costos. El cajero solo puede cambiar la columna cantidad del inventario y no ve costos ni proveedores. La vista v_inventario_valorizado se creó con security_invoker = true para que respete el RLS de quien la consulta."
     },
     {
       "tipo": "h2",
@@ -831,7 +836,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Ejecutamos la misma consulta, SELECT almacen, count(*), sum(valor_total_stock) FROM v_inventario_valorizado GROUP BY almacen, con cuatro usuarios distintos. Como muestra la Tabla 10, cada uno obtiene un subconjunto diferente sin que la consulta cambie."
+      "texto": "Ejecutamos la misma consulta, SELECT almacen_id, count(*), sum(cantidad) FROM inventario GROUP BY almacen_id, con cuatro usuarios distintos. Como muestra la Tabla 10, cada uno obtiene un subconjunto diferente sin que la consulta cambie."
     },
     {
       "tipo": "tabla",
@@ -853,28 +858,25 @@
       "filas": [
         [
           "db_admin",
-          "5 productos, 4 140.00",
-          "2 productos, 316.50"
+          "5 productos, 62 unidades",
+          "2 productos, 53 unidades"
         ],
         [
           "auditor",
-          "5 productos, 4 140.00",
-          "2 productos, 316.50"
+          "5 productos, 62 unidades",
+          "2 productos, 53 unidades"
         ],
         [
           "usr_gestor_central",
-          "5 productos, 4 140.00",
+          "5 productos, 62 unidades",
           "No aparece"
         ],
         [
           "usr_gestor_norte",
           "No aparece",
-          "2 productos, 316.50"
+          "2 productos, 53 unidades"
         ]
       ]
-    },
-    {
-      "tipo": "salto"
     },
     {
       "tipo": "p",
@@ -1079,7 +1081,7 @@
     },
     {
       "tipo": "p",
-      "texto": "Para el RTO calculamos el peor día, un viernes, cuando hay que combinar el respaldo completo del fin de semana con seis incrementales y reproducir hasta un día de WAL. Con el disco a 100 MB/s, la lectura y escritura toma unos 36 minutos en el mes 12 y unos 70 minutos en el mes 24. A eso se suman la detección de la falla, la extracción de los archivos tar y la reproducción del WAL; con una reserva de 45 minutos para esos pasos, el total queda en unos 80 minutos en el mes 12 y 115 en el mes 24, dentro de las 2 horas. El WAL sale cada 5 minutos y se reenvía de forma continua a la Bodega Norte (unos 427 kbps), así que la pérdida queda por debajo de los 15 minutos del RPO. Copiar un respaldo completo en la ventana nocturna de 8 horas requiere 13.8 Mbps en el mes 12 y 27.1 Mbps en el mes 24."
+      "texto": "Para el RTO calculamos el peor día, un viernes, cuando hay que combinar el completo del fin de semana con seis incrementales y reproducir hasta un día de WAL. Estimamos 15 minutos para detectar la falla y decidir, 15 para preparar el servidor y extraer los archivos, 36 de lectura y escritura a 100 MB/s (mes 12), 10 para reproducir el WAL y 5 para validar y reabrir: unos 80 minutos en el mes 12 y unos 115 en el mes 24, dentro de las 2 horas. Para el RPO asignamos hasta 5 minutos al cambio de segmento y 10 al archivado, la copia a la Bodega Norte y su confirmación; el retraso real se mide en un cierre de mes. Copiar un completo en la ventana de 8 horas requiere 13.8 Mbps en el mes 12 y 27.1 Mbps en el mes 24."
     },
     {
       "tipo": "h2",
@@ -1161,15 +1163,15 @@
         ],
         [
           "Bitácoras de transacción (WAL)",
-          "21 días, para cubrir el completo semanal más viejo; el PITR se puede hacer a cualquier minuto de ese periodo.",
+          "21 días, para cubrir el completo semanal más viejo; así siempre hay al menos 14 días de PITR.",
           "Mitiga R-02: el WAL sale del servidor cada 5 minutos como máximo, por debajo del RPO de 15. También apoya R-03, porque con recovery_target_time se puede volver al minuto anterior a un error humano.",
           "En temporada alta un segmento tarda unos 29 minutos en llenarse; sin archive_timeout no se cumpliría el RPO. El costo es de 4.61 GB diarios. Si un apagón deja el disco intacto, la recuperación de PostgreSQL conserva las transacciones confirmadas. Una transferencia se confirma en un solo COMMIT, así que un PITR la recupera completa o no la recupera."
         ],
         [
           "Ubicación y retención",
           "En la Bodega Norte, lo necesario para recuperar 21 días: 3 completos, los incrementales y el WAL (506.0 GB en el mes 12). Los mensuales quedan solo en la sede central.",
-          "Mitiga R-04: si se pierde el servidor de respaldos o toda la sede central, queda otra copia en otra ciudad. La prueba mensual de restauración también ataca R-05.",
-          "El negocio prohíbe la nube, así que la copia externa va a la otra sede de la empresa. Si se pierde la sede central, se restaura en el servidor de la Bodega Norte con la copia local, sin pasar 50 GB por el canal limitado. La alerta del archivado evita que el WAL se acumule en el servidor principal si el disco de respaldos o la red fallan. Las alertas y la purga respetan el umbral de 1 TB."
+          "Mitiga R-04: si se pierde el servidor de respaldos o toda la sede central, queda otra copia en otra ciudad. La prueba mensual mide cuánto tarda la Bodega Norte en restablecer el servicio y permite comprobar el RTO (R-05).",
+          "El negocio prohíbe la nube, así que la copia externa va a la otra sede de la empresa. Si se pierde la sede central, se restaura en el servidor de la Bodega Norte con la copia local, sin pasar 50 GB por el canal limitado. La alerta del archivado evita que el WAL se acumule en el servidor principal si el disco de respaldos o la red fallan. La purga respeta las dependencias: un completo no se borra mientras algún incremental lo necesite."
         ]
       ]
     },
@@ -1183,7 +1185,7 @@
         "En los picos de venta (12:00 a 14:00, 17:00 a 19:00 y los sábados en la mañana) no corre ningún respaldo pesado; de día solo se archiva el WAL, que mueve muy poco volumen.",
         "Durante los cuatro días hábiles de cierre de mes, cuando gerencia y auditoría ejecutan los reportes masivos, los completos van en la noche del sábado y los incrementales a las 23:00. El respaldo mensual se toma después del segundo día hábil del mes, con el mes ya cerrado.",
         "Para los apagones de la época lluviosa, fsync y synchronous_commit, junto con la caché del RAID protegida, evitan que se corrompan las transacciones confirmadas. Recomendamos una UPS en el servidor principal y en el de respaldos para que el archivado del WAL no se interrumpa.",
-        "La mercadería en tránsito no se modela: la base registra la transferencia completa en el COMMIT, aunque el camión todavía vaya por la autopista. Un estado «en tránsito» sería un cambio al esquema que el enunciado no pide."
+        "El COMMIT registra el traslado contable. Si una recuperación coincide con un traslado físico en curso, se coteja el estado recuperado con el registro de despacho."
       ]
     },
     {
@@ -1193,10 +1195,11 @@
     {
       "tipo": "numerada",
       "items": [
-        "Se toman el último respaldo completo y sus incrementales, en la sede central o en la Bodega Norte según el tipo de desastre, y se extraen de sus archivos tar.",
-        "pg_combinebackup arma un respaldo completo sintético en el directorio de destino.",
-        "Se configuran restore_command, para leer el WAL archivado, y recovery_target_time si se quiere volver a un minuto específico.",
-        "Se arranca PostgreSQL, que reproduce el WAL hasta el punto indicado y queda listo para operar."
+        "Se elige la cadena (completo e incrementales) anterior al momento al que se quiere volver y se extraen sus archivos tar.",
+        "pg_combinebackup arma con esa cadena un respaldo completo sintético en el directorio de datos.",
+        "Se configuran restore_command y, si se quiere volver a un minuto específico, recovery_target_time; luego se crea el archivo recovery.signal.",
+        "Se arranca PostgreSQL. Reproduce el WAL hasta el objetivo y se detiene en pausa para revisar los datos.",
+        "Si los datos están bien, se termina la recuperación con pg_wal_replay_resume() y se habilita de nuevo la aplicación. Si no, se apaga, se cambia el objetivo y se vuelve a arrancar."
       ]
     }
   ],

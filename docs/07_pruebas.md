@@ -34,7 +34,7 @@ END $$;
 
 Sin ese bloque, el script solo funcionaba completo en psql, que muestra el error y sigue. pgAdmin ejecuta el archivo entero en una sola llamada (`cursor.execute`): ante el primer error se detiene y deshace lo anterior. Se comprobó con el mismo psycopg que trae pgAdmin: la versión anterior se detenía en la prueba 2 y dejaba la base sin tablas. La versión actual llega hasta la prueba 15 en psql y en pgAdmin, y se puede correr dos veces seguidas con el mismo resultado.
 
-Cada bloque atrapa solo el error esperado (`insufficient_privilege` en las pruebas de permisos y `raise_exception` en las de negocio); si apareciera otro, se imprime como «ERROR inesperado». En la prueba 14 se imprime además la primera línea del `CONTEXT`, porque el enunciado también espera `line 6 at RAISE`.
+Cada bloque atrapa solo el error esperado (`insufficient_privilege` en las pruebas de permisos y `raise_exception` en las de negocio); si apareciera otro, se imprime como «ERROR inesperado». Y si la instrucción que debía fallar se ejecuta, el bloque imprime «Resultado inesperado: la operación se permitió.» En la prueba 14 se imprime además la primera línea del `CONTEXT`, porque el enunciado también espera `line 6 at RAISE`.
 
 | Rol del enunciado | Usuario usado | Por qué |
 |---|---|---|
@@ -49,7 +49,7 @@ Cada bloque atrapa solo el error esperado (`insufficient_privilege` en las prueb
 |---|---|---|---|---|
 | 1 | `db_admin` | `CREATE ROLE`, `GRANT`, `CREATE TABLE`, `REVOKE`, consulta de los dos almacenes y los dos reportes | Todo se ejecuta. Ve los 2 almacenes (el RLS no lo limita) y los reportes de toda la empresa | Sí |
 | 2 | `usr_gestor_norte` | `CREATE ROLE usr_intruso` y `ALTER TABLE producto ADD COLUMN` | `ERROR obtenido: permission denied to create role` y `ERROR obtenido: must be owner of table producto` | Sí |
-| 3 | `db_admin` | Venta de ELE-101 ×2, ELE-105 ×1 y OFF-201 ×50 (hay 8) | `ERROR obtenido: Venta cancelada, no se guardó ningún cambio: Stock insuficiente de OFF-201 en el almacén 1: hay 8 unidades y se piden 50.` Tras el `ROLLBACK` el stock sigue en 15, 35 y 8, y hay 0 ventas | Sí |
+| 3 | `db_admin` | Venta de ELE-101 ×2, ELE-105 ×1 y OFF-201 ×50 (hay 8) | `ERROR obtenido: Venta cancelada, no se guardó ningún cambio: Stock insuficiente de OFF-201 en el almacén 1: hay 8 unidades y se piden 50.` Tras el `ROLLBACK` el stock sigue en 15, 35 y 8, y hay 0 ventas, 0 detalles y 0 movimientos de venta | Sí |
 | 4 | `db_admin` | `sp_reporte_valoracion_reabastecimiento(1, 10.0)` | 5 filas con el valor del inventario (4 140.00), stock promedio, unidades de salida, estado y presupuesto de reposición (3 595.00) | Sí |
 | 5 | `db_admin` | Transferencia de 5 unidades de ELE-101, almacén 1 → 2 | `COMMIT`. Central baja de 15 a 10, Bodega Norte recibe 5 (fila nueva), y se registran un `SALIDA` y un `ENTRADA` con `transferencia_id = 1` | Sí |
 | 6 | `db_admin` | Transferencia de 5000 unidades, almacén 1 → 2 | `ERROR obtenido: Transferencia cancelada, el inventario quedó intacto: Stock insuficiente de ELE-101 en el almacén 1: hay 10 unidades y se quieren trasladar 5000.` Tras el `ROLLBACK` siguen 10 y 5, y sigue habiendo una sola transferencia | Sí |
@@ -59,7 +59,7 @@ Cada bloque atrapa solo el error esperado (`insufficient_privilege` en las prueb
 | 10 | `usr_cajero_norte` | `sp_reporte_valoracion_reabastecimiento(1, 10.0)` | `ERROR obtenido: permission denied for function sp_reporte_valoracion_reabastecimiento` | Sí |
 | 11 | `auditor` | `INSERT INTO producto` | `ERROR obtenido: permission denied for table producto` | Sí (la tabla se llama `producto`, en singular) |
 | 12 | `auditor` | Resumen y últimos movimientos | Ve los movimientos de las dos sucursales, incluidos los de las pruebas 5 y 9 | Sí |
-| 13 | `auditor` | `sp_reporte_rotacion_inventario('2026-01-01', '2026-03-31', 2)` | ELE-101: 18.0, 45, 0.50, 30, Clase A. ELE-102: 12.0, 28, 0.31, 13, Clase B. ELE-105: 35.0, 3, 0.03, 1050, Clase C | Sí (1050 días en vez de 1166, decisión D5) |
+| 13 | `auditor` | `sp_reporte_rotacion_inventario('2026-01-01', '2026-03-31', 2)` | ELE-101: 18.0, 45, 0.50, 30, Clase A. ELE-102: 12.0, 28, 0.31, 13, Clase B. ELE-105: 35.0, 3, 0.03, 1050, Clase C. Índice de rotación: 2.49, 2.32 y 0.09 | Sí (1050 días en vez de 1166, decisión D5) |
 | 14 | `auditor` | `sp_reporte_rotacion_inventario('2026-05-01', '2026-01-01', NULL)` | `ERROR obtenido: La fecha de inicio (2026-05-01) no puede ser posterior a la fecha fin (2026-01-01). Operación cancelada.` y `CONTEXT: PL/pgSQL function sp_reporte_rotacion_inventario(date,date,integer) line 6 at RAISE` | Sí, texto exacto |
 | 15 | `auditor` | `CALL sp_procesar_venta(...)` y `CALL sp_transferir_inventario(...)` | `ERROR obtenido: permission denied for procedure sp_procesar_venta` y `ERROR obtenido: permission denied for procedure sp_transferir_inventario` | Sí |
 

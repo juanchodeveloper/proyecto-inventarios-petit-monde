@@ -65,17 +65,18 @@ La ventana de 90 días termina en el último movimiento registrado. En la operac
 |---|---|
 | `promedio_diario_salidas` | `total_salidas / días del periodo` (el primer trimestre de 2026 tiene 90 días) |
 | `dias_inventario_restante` | `stock_actual / promedio_diario`; si no hubo salidas queda vacío, porque no se puede estimar |
+| `indice_rotacion` | `total_salidas / stock_promedio`. El enunciado dice que se calcula, pero no da fórmula ni lo pone en la salida esperada; va como última columna |
 | Clase A / B / C | % acumulado del valor de salidas antes del producto: menos de 80 % → A, menos de 95 % → B, resto → C |
 
 Validaciones: fecha de inicio posterior a la fecha fin (mensaje exacto del enunciado), fechas nulas y categoría inexistente.
 
 **Resultado** con `SELECT * FROM sp_reporte_rotacion_inventario('2026-01-01', '2026-03-31', 2)`, ejecutado como `auditor` (prueba 13):
 
-| SKU | Stock prom. | Salidas | Valor salidas | Prom. diario | Días restantes | Clase |
-|---|---|---|---|---|---|---|
-| ELE-101 | 18.0 | 45 | 12 600.00 | 0.50 | 30 | Clase A (Alta Rotación) |
-| ELE-102 | 12.0 | 28 | 1 820.00 | 0.31 | 13 | Clase B (Rotación Media) |
-| ELE-105 | 35.0 | 3 | 75.00 | 0.03 | 1050 | Clase C (Baja Rotación) |
+| SKU | Stock prom. | Salidas | Valor salidas | Prom. diario | Días restantes | Clase | Índice |
+|---|---|---|---|---|---|---|---|
+| ELE-101 | 18.0 | 45 | 12 600.00 | 0.50 | 30 | Clase A (Alta Rotación) | 2.49 |
+| ELE-102 | 12.0 | 28 | 1 820.00 | 0.31 | 13 | Clase B (Rotación Media) | 2.32 |
+| ELE-105 | 35.0 | 3 | 75.00 | 0.03 | 1050 | Clase C (Baja Rotación) | 0.09 |
 
 Todo coincide con la salida esperada del enunciado, incluido el stock promedio. El historial de prueba del primer trimestre se armó para eso: ELE-101 empieza con 31 unidades y recibe 30 el 1/3/2026, ELE-102 empieza con 25 y recibe 5, y ELE-105 empieza con 37. Los promedios se recalcularon por separado con Python (18.04, 12.04 y 34.99).
 

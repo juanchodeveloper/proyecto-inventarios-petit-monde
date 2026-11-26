@@ -52,22 +52,24 @@ S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la 
 | `movimiento_inventario` | tabla | S, I, U, D | S, I | S | S, I |
 | `orden_compra` | tabla | S, I, U, D | S | — | — |
 | `orden_compra_detalle` | tabla | S, I, U, D | S | — | — |
-| `producto` | tabla | S, I, U, D | S, I, U | S | S(sin costos) |
+| `producto` | tabla | S, I, U, D | S, I, U | S(sin costos) | S(sin costos) |
 | `proveedor` | tabla | S, I, U, D | S | — | — |
 | `subcategoria` | tabla | S, I, U, D | S | S | S |
 | `transferencia` | tabla | S, I, U, D | S, I | S | — |
 | `usuario_almacen` | tabla | S, I, U, D | S | — | S |
 | `venta` | tabla | S, I, U, D | S, I | S | S, I |
 | `venta_detalle` | tabla | S, I, U, D | S, I | S | S, I |
-| `v_inventario_valorizado` | vista | S, I, U, D | S | S | — |
+| `v_inventario_valorizado` | vista | S, I, U, D | S | — | — |
+
+En la vista, los permisos de `db_admin` son los del dueño; como tiene `JOIN`, no se puede modificar a través de ella.
 
 Decisiones detrás de la matriz:
 
 - **Nadie fuera de `db_admin` puede borrar.** Las ventas, transferencias y movimientos son historia: se registran y no se modifican. Si hay un error, se corrige con un movimiento nuevo, lo que mantiene la trazabilidad que pide el caso.
 - **`inventory_manager` lee, inserta y actualiza productos y stock**, que es exactamente lo que pide el enunciado. Las órdenes de compra solo las consulta, porque el Reporte 1 necesita las unidades pendientes y nada más.
 - **`operador_almacen` solo puede cambiar la columna `cantidad`** del stock (permiso a nivel de columna). Puede descontar existencias al vender, pero no tocar el mínimo, el óptimo ni la ubicación.
-- **`auditor` solo lee lo que usan los reportes y el historial de movimientos.** La Fase 2 lo define con «permisos estrictos de solo lectura sobre reportes y movimientos», así que no ve proveedores ni órdenes de compra, que ningún reporte usa.
-- **`operador_almacen` no ve costos**: no tiene acceso a la vista de valorización ni a los proveedores, y en `producto` puede leer todas las columnas menos `costo_unitario`.
+- **`auditor` solo lee lo que usa el Reporte 2 y el historial de movimientos.** La Fase 2 lo define con «permisos estrictos de solo lectura sobre reportes y movimientos». No ve costos, proveedores ni órdenes de compra: el Reporte 1 se le niega justamente porque maneja costos, así que tampoco tiene la vista valorizada ni `costo_unitario`.
+- **`operador_almacen` tampoco ve costos**: no tiene acceso a la vista de valorización ni a los proveedores, y en `producto` puede leer todas las columnas menos `costo_unitario`.
 - **`usuario_almacen`** solo la leen los roles que tienen RLS por sucursal, y cada usuario ve únicamente su propia fila (ver Fase 3).
 - **El cajero tiene permisos directos sobre ventas y stock.** Las rutinas se ejecutan con los permisos de quien las llama (`SECURITY INVOKER`), para que el RLS limite la operación a su sucursal. El enunciado prohíbe las inserciones directas solo al auditor y a usuarios genéricos, no a los roles operativos.
 - **La vista `v_inventario_valorizado` usa `security_invoker = true`**: se consulta con los permisos y las políticas RLS de quien la usa. Sin esa opción, una vista se ejecuta con los permisos de su dueño y se saltaría el RLS.
@@ -111,7 +113,8 @@ Los permisos de los reportes y las rutinas salen de las secciones de seguridad d
 | `inventory_manager` | `DROP TABLE producto` | `ERROR: must be owner of table producto` |
 | `inventory_manager` | `DELETE` en movimientos | `ERROR: permission denied for table movimiento_inventario` |
 | `inventory_manager` | `UPDATE` e `INSERT` en `producto` | Permitido |
-| `auditor` | Consultar movimientos y la vista | Permitido (276 movimientos) |
+| `auditor` | Consultar movimientos y `sku`, `nombre`, `precio_venta` de `producto` | Permitido (276 movimientos) |
+| `auditor` | Consultar `costo_unitario` o la vista valorizada | `ERROR: permission denied for table producto` y `ERROR: permission denied for view v_inventario_valorizado` |
 | `auditor` | `INSERT` en `producto` | `ERROR: permission denied for table producto` (resultado esperado de la prueba 11) |
 | `operador_almacen` | Consultar la vista de valorización | `ERROR: permission denied for view v_inventario_valorizado` |
 | `operador_almacen` | Cambiar `stock_minimo` | `ERROR: permission denied for table inventario` |

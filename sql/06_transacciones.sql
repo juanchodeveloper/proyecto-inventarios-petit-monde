@@ -40,8 +40,8 @@ BEGIN
 
     BEGIN
         -- Paso 1: revisar el stock de cada producto. FOR UPDATE bloquea la fila para
-        -- que otra venta no gaste las mismas unidades; el orden por producto_id evita
-        -- que dos ventas se bloqueen entre sí.
+        -- que otra venta no gaste las mismas unidades; bloquear siempre en el mismo
+        -- orden (producto_id) reduce el riesgo de interbloqueo entre ventas.
         FOR v_linea IN
             SELECT l.sku, l.cantidad, p.producto_id
             FROM unnest(p_skus, p_cantidades) AS l(sku, cantidad)

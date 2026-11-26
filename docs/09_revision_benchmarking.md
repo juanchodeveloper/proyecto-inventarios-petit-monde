@@ -52,7 +52,29 @@ No se cambió: el límite de rango de fechas del Reporte 2 y el dueño de la fun
 
 Las 15 pruebas siguen dando lo mismo en psql y como pgAdmin, también corriendo el script en una segunda base del mismo servidor.
 
-## 4. Lista de cumplimiento del enunciado
+## 4. Revisión cruzada con ChatGPT (Fase 11)
+
+Le pasamos a ChatGPT (GPT-6.2 Sol y Astra) el enunciado y el `.zip` con el prompt de `10_prompt_revision_chatgpt.md`. Cada hallazgo se cotejó con el enunciado antes de cambiar algo.
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| `REASSIGN OWNED` y `DROP OWNED` tocaban permisos de otras bases del servidor | Se quitaron; los roles se crean si faltan y se reconfiguran |
+| El auditor veía costos en `producto` y en la vista, aunque el Reporte 1 se le niega por eso | Solo ve `producto` sin `costo_unitario` y no tiene la vista |
+| El Reporte 2 dice que calcula el índice de rotación y no lo devolvía | Columna `indice_rotacion` al final |
+| La prueba 3 solo contaba ventas | También cuenta detalles y movimientos de venta |
+| Una prueba que debía fallar podía pasar sin que se notara | Aviso «Resultado inesperado» después de cada instrucción |
+| El procedimiento PITR no mencionaba `recovery.signal` ni la pausa al llegar al objetivo | Procedimiento completo, revisado con la documentación de PostgreSQL 18 |
+| RPO y RTO sin desglose; retención del PITR ambigua | Presupuesto por etapa y ventana mínima de 14 días |
+
+No se aceptó:
+
+- Pasar todas las escrituras a rutinas `SECURITY DEFINER`. El enunciado solo prohíbe las inserciones directas al auditor y a usuarios genéricos, y con `SECURITY INVOKER` el RLS limita cada operación a la sucursal de quien la llama.
+- Cambiar los productos que considera el Reporte 2: las filas de `inventario` nunca se borran, así que ningún producto con movimientos queda fuera.
+- Quitar la bitácora del Reporte 2 o cambiar el rol de la prueba 10: ya están justificados (decisión D3).
+
+Las 15 pruebas siguen dando lo mismo en psql y como pgAdmin, en una base nueva, al correr dos veces y en una segunda base del mismo servidor, que conserva sus permisos.
+
+## 5. Lista de cumplimiento del enunciado
 
 | Requisito del enunciado | Dónde se cumple | Cómo se demuestra |
 |---|---|---|
