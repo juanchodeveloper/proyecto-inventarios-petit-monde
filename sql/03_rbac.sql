@@ -7,36 +7,14 @@
 
 SET search_path TO inventario;
 
--- Limpieza para poder correr el script otra vez ---------------------------
-
--- Los roles son de todo el servidor. Si ya existen, sus objetos de esta base pasan
--- a postgres (para no borrar tablas), se les quitan los permisos y se eliminan.
--- Si otra base del mismo servidor los usa (por ejemplo, otro proyecto con los
--- mismos nombres de rol), no se pueden borrar: se conservan y se reconfiguran abajo.
-DO $$
-DECLARE
-    r TEXT;
-BEGIN
-    FOREACH r IN ARRAY ARRAY['usr_prueba_admin', 'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
-                             'usr_gestor_regional', 'usr_cajero_norte',
-                             'operador_almacen', 'auditor', 'inventory_manager', 'db_admin']
-    LOOP
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-            EXECUTE format('REASSIGN OWNED BY %I TO CURRENT_USER', r);
-            EXECUTE format('DROP OWNED BY %I', r);
-            BEGIN
-                EXECUTE format('DROP ROLE %I', r);
-            EXCEPTION WHEN dependent_objects_still_exist THEN
-                RAISE NOTICE 'El rol % se usa en otra base del servidor; se conserva.', r;
-            END;
-        END IF;
-    END LOOP;
-END $$;
-
 -- Roles de grupo y usuarios -----------------------------------------------
 
--- Se crean los que no existen y después se fijan sus atributos y membresías,
--- así queda igual aunque algún rol se haya conservado.
+-- Los roles son de todo el servidor y otro proyecto puede usar los mismos nombres
+-- del enunciado. Por eso no se borran ni se les quitan permisos (DROP OWNED también
+-- tocaría otras bases): se avisa cuáles ya existen, se crean los que faltan y
+-- después se fijan sus atributos y membresías. Los objetos de esta base ya se
+-- borraron con el DROP SCHEMA de 01.
+DROP ROLE IF EXISTS usr_prueba_admin;   -- lo crea y lo borra la prueba 1
 DO $$
 DECLARE
     r TEXT;
@@ -45,7 +23,9 @@ BEGIN
                              'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
                              'usr_gestor_regional', 'usr_cajero_norte']
     LOOP
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            RAISE NOTICE 'El rol % ya existe en el servidor; se reutiliza.', r;
+        ELSE
             EXECUTE format('CREATE ROLE %I', r);
         END IF;
     END LOOP;
@@ -134,12 +114,14 @@ GRANT SELECT ON v_inventario_valorizado TO inventory_manager;
 
 -- auditor -----------------------------------------------------------------
 
--- Solo lectura sobre lo que usan los reportes y el historial de movimientos
--- (Fase 2: "solo lectura sobre reportes y movimientos"); no ve proveedores ni compras
-GRANT SELECT ON categoria, subcategoria, almacen, producto, inventario,
-                venta, venta_detalle, transferencia, movimiento_inventario,
-                v_inventario_valorizado
+-- Solo lectura sobre lo que usan el Reporte 2 y el historial de movimientos
+-- (Fase 2: "solo lectura sobre reportes y movimientos"). No ve costos, proveedores
+-- ni compras: el Reporte 1 se le niega justamente porque maneja costos.
+GRANT SELECT ON categoria, subcategoria, almacen, inventario,
+                venta, venta_detalle, transferencia, movimiento_inventario
     TO auditor;
+GRANT SELECT (producto_id, sku, nombre, subcategoria_id, precio_venta)
+    ON producto TO auditor;
 
 -- operador_almacen --------------------------------------------------------
 

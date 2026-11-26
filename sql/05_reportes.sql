@@ -212,6 +212,7 @@ $$;
 -- Las salidas no cuentan transferencias (solo cambian la mercancía de lugar).
 -- Stock promedio = saldo promedio al cierre de cada día del periodo.
 -- ABC por % acumulado del valor de salidas: A hasta 80 %, B hasta 95 %, C el resto.
+-- Índice de rotación = salidas / stock promedio (veces que se vendió el stock promedio).
 -- La validación de fechas está en la línea 6 del cuerpo, como el error de la prueba 14.
 CREATE FUNCTION sp_reporte_rotacion_inventario(
     p_fecha_inicio  DATE,
@@ -227,7 +228,8 @@ RETURNS TABLE (
     valor_total_salidas_usd   NUMERIC(14,2),
     promedio_diario_salidas   NUMERIC(10,2),
     dias_inventario_restante  INT,
-    clasificacion_abc         VARCHAR
+    clasificacion_abc         VARCHAR,
+    indice_rotacion           NUMERIC(10,2)
 )
 LANGUAGE plpgsql
 SET search_path = inventario, pg_temp
@@ -332,7 +334,9 @@ BEGIN
                     WHEN COALESCE(a.pct_acumulado_previo, 0) < 80 THEN 'Clase A (Alta Rotación)'
                     WHEN a.pct_acumulado_previo < 95         THEN 'Clase B (Rotación Media)'
                     ELSE 'Clase C (Baja Rotación)'
-                END)::VARCHAR
+                END)::VARCHAR,
+               -- índice de rotación = salidas / stock promedio (sin stock, no se calcula)
+               ROUND(a.salidas / NULLIF(a.stock_promedio, 0), 2)::NUMERIC(10,2)
         FROM abc a
         ORDER BY a.valor_salidas DESC, a.sku;
 
