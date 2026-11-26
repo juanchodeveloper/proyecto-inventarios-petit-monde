@@ -46,8 +46,18 @@ INSERT 0 3
 INSERT 0 3
 INSERT 0 276
 SET
+psql:entrega/Proyecto_III_Petit_Monde.sql:394: NOTICE:  role "usr_prueba_admin" does not exist, skipping
+DROP ROLE
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol db_admin ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol inventory_manager ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol auditor ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol operador_almacen ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol usr_admin ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol usr_gestor_central ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol usr_gestor_norte ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol usr_gestor_regional ya existe en el servidor; se reutiliza.
+psql:entrega/Proyecto_III_Petit_Monde.sql:409: NOTICE:  El rol usr_cajero_norte ya existe en el servidor; se reutiliza.
 DO
-DO
 ALTER ROLE
 ALTER ROLE
 ALTER ROLE
@@ -57,9 +67,21 @@ ALTER ROLE
 ALTER ROLE
 ALTER ROLE
 ALTER ROLE
+psql:entrega/Proyecto_III_Petit_Monde.sql:423: NOTICE:  role "usr_admin" has already been granted membership in role "db_admin" by role "postgres"
 GRANT ROLE
+psql:entrega/Proyecto_III_Petit_Monde.sql:424: NOTICE:  role "usr_gestor_central" has already been granted membership in role "inventory_manager" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:424: NOTICE:  role "usr_gestor_norte" has already been granted membership in role "inventory_manager" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:424: NOTICE:  role "usr_gestor_regional" has already been granted membership in role "inventory_manager" by role "postgres"
 GRANT ROLE
+psql:entrega/Proyecto_III_Petit_Monde.sql:425: NOTICE:  role "usr_cajero_norte" has already been granted membership in role "operador_almacen" by role "postgres"
 GRANT ROLE
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "inventory_manager" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "auditor" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "operador_almacen" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "usr_gestor_central" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "usr_gestor_norte" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "usr_gestor_regional" by role "postgres"
+psql:entrega/Proyecto_III_Petit_Monde.sql:431: NOTICE:  role "db_admin" has already been granted membership in role "usr_cajero_norte" by role "postgres"
 GRANT ROLE
 DO
 REVOKE
@@ -71,6 +93,7 @@ ALTER SCHEMA
 DO
 DO
 DO
+GRANT
 GRANT
 GRANT
 GRANT
@@ -153,7 +176,7 @@ GRANT
 COMMIT
 SET
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1296: NOTICE:  Prueba 1 (db_admin): el administrador crea objetos, asigna privilegios y consulta reportes
+psql:entrega/Proyecto_III_Petit_Monde.sql:1282: NOTICE:  Prueba 1 (db_admin): el administrador crea objetos, asigna privilegios y consulta reportes
 DO
 CREATE ROLE
 GRANT ROLE
@@ -191,14 +214,14 @@ REVOKE
 DROP TABLE
 DROP ROLE
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1324: NOTICE:  Prueba 2 (usr_gestor_norte): el gestor de inventario intenta crear un usuario y modificar el esquema
+psql:entrega/Proyecto_III_Petit_Monde.sql:1310: NOTICE:  Prueba 2 (usr_gestor_norte): el gestor de inventario intenta crear un usuario y modificar el esquema
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1334: NOTICE:  ERROR obtenido: permission denied to create role
+psql:entrega/Proyecto_III_Petit_Monde.sql:1321: NOTICE:  ERROR obtenido: permission denied to create role
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1344: NOTICE:  ERROR obtenido: must be owner of table producto
+psql:entrega/Proyecto_III_Petit_Monde.sql:1332: NOTICE:  ERROR obtenido: must be owner of table producto
 DO
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1348: NOTICE:  Prueba 3 (db_admin): venta de 3 productos donde el tercero supera la existencia física
+psql:entrega/Proyecto_III_Petit_Monde.sql:1336: NOTICE:  Prueba 3 (db_admin): venta de 3 productos donde el tercero supera la existencia física
 DO
    sku   | cantidad 
 ---------+----------
@@ -208,7 +231,7 @@ DO
 (3 filas)
 
 BEGIN
-psql:entrega/Proyecto_III_Petit_Monde.sql:1367: NOTICE:  ERROR obtenido: Venta cancelada, no se guardó ningún cambio: Stock insuficiente de OFF-201 en el almacén 1: hay 8 unidades y se piden 50.
+psql:entrega/Proyecto_III_Petit_Monde.sql:1356: NOTICE:  ERROR obtenido: Venta cancelada, no se guardó ningún cambio: Stock insuficiente de OFF-201 en el almacén 1: hay 8 unidades y se piden 50.
 DO
 ROLLBACK
    sku   | cantidad 
@@ -218,13 +241,13 @@ ROLLBACK
  OFF-201 |        8
 (3 filas)
 
- ventas_registradas 
---------------------
-                  0
+ ventas | detalles | movimientos_de_venta 
+--------+----------+----------------------
+      0 |        0 |                    0
 (1 fila)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1379: NOTICE:  Prueba 4 (db_admin): reporte de valoración y reabastecimiento del almacén 1 con margen de 10 %
+psql:entrega/Proyecto_III_Petit_Monde.sql:1370: NOTICE:  Prueba 4 (db_admin): reporte de valoración y reabastecimiento del almacén 1 con margen de 10 %
 DO
      almacen     |   sku   |          producto           |  categoria  | stock_actual | stock_minimo | stock_optimo | stock_promedio | unidades_salida | unidades_pendientes |  estado   | cantidad_a_pedir | costo_unitario | costo_reposicion_usd | valor_stock_usd | valor_inventario_almacen 
 -----------------+---------+-----------------------------+-------------+--------------+--------------+--------------+----------------+-----------------+---------------------+-----------+------------------+----------------+----------------------+-----------------+--------------------------
@@ -236,10 +259,10 @@ DO
 (5 filas)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1385: NOTICE:  Prueba 5 (db_admin): transferencia de 5 unidades de ELE-101 del almacén 1 al almacén 2
+psql:entrega/Proyecto_III_Petit_Monde.sql:1376: NOTICE:  Prueba 5 (db_admin): transferencia de 5 unidades de ELE-101 del almacén 1 al almacén 2
 DO
 BEGIN
-psql:entrega/Proyecto_III_Petit_Monde.sql:1388: NOTICE:  Transferencia 1 registrada: 5 unidades de ELE-101 del almacén 1 al almacén 2.
+psql:entrega/Proyecto_III_Petit_Monde.sql:1379: NOTICE:  Transferencia 1 registrada: 5 unidades de ELE-101 del almacén 1 al almacén 2.
  p_transferencia_id 
 --------------------
                   1
@@ -254,7 +277,7 @@ COMMIT
 
  transferencia_id | almacen_origen_id | almacen_destino_id | cantidad |             fecha             | usuario  
 ------------------+-------------------+--------------------+----------+-------------------------------+----------
-                1 |                 1 |                  2 |        5 | 2026-11-26 01:57:15.547224-06 | db_admin
+                1 |                 1 |                  2 |        5 | 2026-11-26 03:02:25.823381-06 | db_admin
 (1 fila)
 
  movimiento_id | almacen_id |  tipo   | cantidad | transferencia_id 
@@ -264,10 +287,10 @@ COMMIT
 (2 filas)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1407: NOTICE:  Prueba 6 (db_admin): intento de transferir 5000 unidades de ELE-101 del almacén 1 al almacén 2
+psql:entrega/Proyecto_III_Petit_Monde.sql:1398: NOTICE:  Prueba 6 (db_admin): intento de transferir 5000 unidades de ELE-101 del almacén 1 al almacén 2
 DO
 BEGIN
-psql:entrega/Proyecto_III_Petit_Monde.sql:1421: NOTICE:  ERROR obtenido: Transferencia cancelada, el inventario quedó intacto: Stock insuficiente de ELE-101 en el almacén 1: hay 10 unidades y se quieren trasladar 5000.
+psql:entrega/Proyecto_III_Petit_Monde.sql:1413: NOTICE:  ERROR obtenido: Transferencia cancelada, el inventario quedó intacto: Stock insuficiente de ELE-101 en el almacén 1: hay 10 unidades y se quieren trasladar 5000.
 DO
 ROLLBACK
      almacen     | cantidad 
@@ -282,7 +305,7 @@ ROLLBACK
 (1 fila)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1438: NOTICE:  Prueba 7 (usr_gestor_norte): consulta de existencias de un gestor asignado al Almacén Norte (ID 2)
+psql:entrega/Proyecto_III_Petit_Monde.sql:1430: NOTICE:  Prueba 7 (usr_gestor_norte): consulta de existencias de un gestor asignado al Almacén Norte (ID 2)
 DO
  almacen_id |   sku   |           nombre           | cantidad | stock_minimo 
 ------------+---------+----------------------------+----------+--------------
@@ -292,7 +315,7 @@ DO
 (3 filas)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1447: NOTICE:  Prueba 8 (usr_gestor_norte): el gestor del Almacén Norte intenta consultar y actualizar el Almacén Central (ID 1)
+psql:entrega/Proyecto_III_Petit_Monde.sql:1439: NOTICE:  Prueba 8 (usr_gestor_norte): el gestor del Almacén Norte intenta consultar y actualizar el Almacén Central (ID 1)
 DO
  producto_id | almacen_id | pasillo | estante | cantidad | stock_minimo | stock_optimo 
 -------------+------------+---------+---------+----------+--------------+--------------
@@ -302,10 +325,10 @@ BEGIN
 UPDATE 0
 ROLLBACK
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1457: NOTICE:  Prueba 9 (usr_gestor_norte): venta de 2 unidades de ACC-301 en el almacén 2
+psql:entrega/Proyecto_III_Petit_Monde.sql:1449: NOTICE:  Prueba 9 (usr_gestor_norte): venta de 2 unidades de ACC-301 en el almacén 2
 DO
 BEGIN
-psql:entrega/Proyecto_III_Petit_Monde.sql:1460: NOTICE:  Venta 1 registrada en el almacén 2 con 1 producto(s).
+psql:entrega/Proyecto_III_Petit_Monde.sql:1452: NOTICE:  Venta 1 registrada en el almacén 2 con 1 producto(s).
  p_venta_id 
 ------------
           1
@@ -314,7 +337,7 @@ psql:entrega/Proyecto_III_Petit_Monde.sql:1460: NOTICE:  Venta 1 registrada en e
 COMMIT
  venta_id | almacen_id |             fecha             |     usuario      | cantidad | precio_unitario 
 ----------+------------+-------------------------------+------------------+----------+-----------------
-        1 |          2 | 2026-11-26 01:57:15.555083-06 | usr_gestor_norte |        2 |           15.00
+        1 |          2 | 2026-11-26 03:02:25.847783-06 | usr_gestor_norte |        2 |           15.00
 (1 fila)
 
    sku   | cantidad 
@@ -328,17 +351,17 @@ COMMIT
 (1 fila)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1477: NOTICE:  Prueba 10 (usr_cajero_norte): un rol operativo sin permisos analíticos intenta ejecutar el reporte de valoración
+psql:entrega/Proyecto_III_Petit_Monde.sql:1469: NOTICE:  Prueba 10 (usr_cajero_norte): un rol operativo sin permisos analíticos intenta ejecutar el reporte de valoración
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1487: NOTICE:  ERROR obtenido: permission denied for function sp_reporte_valoracion_reabastecimiento
-DO
-SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1496: NOTICE:  Prueba 11 (auditor): el auditor intenta insertar un producto
-DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1507: NOTICE:  ERROR obtenido: permission denied for table producto
+psql:entrega/Proyecto_III_Petit_Monde.sql:1480: NOTICE:  ERROR obtenido: permission denied for function sp_reporte_valoracion_reabastecimiento
 DO
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1511: NOTICE:  Prueba 12 (auditor): consulta de los movimientos de inventario
+psql:entrega/Proyecto_III_Petit_Monde.sql:1489: NOTICE:  Prueba 11 (auditor): el auditor intenta insertar un producto
+DO
+psql:entrega/Proyecto_III_Petit_Monde.sql:1501: NOTICE:  ERROR obtenido: permission denied for table producto
+DO
+SET
+psql:entrega/Proyecto_III_Petit_Monde.sql:1505: NOTICE:  Prueba 12 (auditor): consulta de los movimientos de inventario
 DO
      almacen     |  tipo   | movimientos | unidades 
 -----------------+---------+-------------+----------
@@ -350,34 +373,34 @@ DO
 
  movimiento_id |             fecha             |     almacen     |   sku   |  tipo   | cantidad |     usuario      | venta_id | transferencia_id 
 ---------------+-------------------------------+-----------------+---------+---------+----------+------------------+----------+------------------
-           279 | 2026-11-26 01:57:15.555083-06 | Bodega Norte    | ACC-301 | SALIDA  |        2 | usr_gestor_norte |        1 |                 
-           278 | 2026-11-26 01:57:15.547224-06 | Bodega Norte    | ELE-101 | ENTRADA |        5 | db_admin         |          |                1
-           277 | 2026-11-26 01:57:15.547224-06 | Almacén Central | ELE-101 | SALIDA  |        5 | db_admin         |          |                1
+           279 | 2026-11-26 03:02:25.847783-06 | Bodega Norte    | ACC-301 | SALIDA  |        2 | usr_gestor_norte |        1 |                 
+           278 | 2026-11-26 03:02:25.823381-06 | Bodega Norte    | ELE-101 | ENTRADA |        5 | db_admin         |          |                1
+           277 | 2026-11-26 03:02:25.823381-06 | Almacén Central | ELE-101 | SALIDA  |        5 | db_admin         |          |                1
            276 | 2026-11-13 15:48:00-06        | Bodega Norte    | ACC-301 | SALIDA  |        1 | carga_inicial    |          |                 
            275 | 2026-11-12 18:23:04.615375-06 | Bodega Norte    | ACC-302 | SALIDA  |        1 | carga_inicial    |          |                 
 (5 filas)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1530: NOTICE:  Prueba 13 (auditor): reporte de rotación de Electrónica en el primer trimestre de 2026
+psql:entrega/Proyecto_III_Petit_Monde.sql:1524: NOTICE:  Prueba 13 (auditor): reporte de rotación de Electrónica en el primer trimestre de 2026
 DO
-   sku   |        producto         |  categoria  | stock_promedio | total_salidas_unidades | valor_total_salidas_usd | promedio_diario_salidas | dias_inventario_restante |    clasificacion_abc     
----------+-------------------------+-------------+----------------+------------------------+-------------------------+-------------------------+--------------------------+--------------------------
- ELE-101 | Monitor Gamer 27" 144Hz | Electrónica |           18.0 |                     45 |                12600.00 |                    0.50 |                       30 | Clase A (Alta Rotación)
- ELE-102 | Teclado Mecánico RGB    | Electrónica |           12.0 |                     28 |                 1820.00 |                    0.31 |                       13 | Clase B (Rotación Media)
- ELE-105 | Cable DisplayPort 1.4   | Electrónica |           35.0 |                      3 |                   75.00 |                    0.03 |                     1050 | Clase C (Baja Rotación)
+   sku   |        producto         |  categoria  | stock_promedio | total_salidas_unidades | valor_total_salidas_usd | promedio_diario_salidas | dias_inventario_restante |    clasificacion_abc     | indice_rotacion 
+---------+-------------------------+-------------+----------------+------------------------+-------------------------+-------------------------+--------------------------+--------------------------+-----------------
+ ELE-101 | Monitor Gamer 27" 144Hz | Electrónica |           18.0 |                     45 |                12600.00 |                    0.50 |                       30 | Clase A (Alta Rotación)  |            2.49
+ ELE-102 | Teclado Mecánico RGB    | Electrónica |           12.0 |                     28 |                 1820.00 |                    0.31 |                       13 | Clase B (Rotación Media) |            2.32
+ ELE-105 | Cable DisplayPort 1.4   | Electrónica |           35.0 |                      3 |                   75.00 |                    0.03 |                     1050 | Clase C (Baja Rotación)  |            0.09
 (3 filas)
 
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1536: NOTICE:  Prueba 14 (auditor): reporte de rotación con la fecha de inicio posterior a la fecha fin
+psql:entrega/Proyecto_III_Petit_Monde.sql:1530: NOTICE:  Prueba 14 (auditor): reporte de rotación con la fecha de inicio posterior a la fecha fin
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1551: NOTICE:  ERROR obtenido: La fecha de inicio (2026-05-01) no puede ser posterior a la fecha fin (2026-01-01). Operación cancelada.
-psql:entrega/Proyecto_III_Petit_Monde.sql:1551: NOTICE:  CONTEXT: PL/pgSQL function sp_reporte_rotacion_inventario(date,date,integer) line 6 at RAISE
+psql:entrega/Proyecto_III_Petit_Monde.sql:1546: NOTICE:  ERROR obtenido: La fecha de inicio (2026-05-01) no puede ser posterior a la fecha fin (2026-01-01). Operación cancelada.
+psql:entrega/Proyecto_III_Petit_Monde.sql:1546: NOTICE:  CONTEXT: PL/pgSQL function sp_reporte_rotacion_inventario(date,date,integer) line 6 at RAISE
 DO
 SET
-psql:entrega/Proyecto_III_Petit_Monde.sql:1555: NOTICE:  Prueba 15 (auditor): el auditor intenta procesar una venta y una transferencia
+psql:entrega/Proyecto_III_Petit_Monde.sql:1550: NOTICE:  Prueba 15 (auditor): el auditor intenta procesar una venta y una transferencia
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1567: NOTICE:  ERROR obtenido: permission denied for procedure sp_procesar_venta
+psql:entrega/Proyecto_III_Petit_Monde.sql:1563: NOTICE:  ERROR obtenido: permission denied for procedure sp_procesar_venta
 DO
-psql:entrega/Proyecto_III_Petit_Monde.sql:1579: NOTICE:  ERROR obtenido: permission denied for procedure sp_transferir_inventario
+psql:entrega/Proyecto_III_Petit_Monde.sql:1576: NOTICE:  ERROR obtenido: permission denied for procedure sp_transferir_inventario
 DO
 RESET

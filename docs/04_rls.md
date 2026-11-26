@@ -69,19 +69,21 @@ En la práctica, un gestor de una sola sucursal no puede mover mercancía a otra
 
 ## 3. Prueba de funcionamiento
 
-`sql/verificar_fase3.sql` se ejecutó en PostgreSQL 18.4. La misma consulta sobre la vista `v_inventario_valorizado`:
+`sql/verificar_fase3.sql` se ejecutó en PostgreSQL 18.4. La misma consulta sobre `inventario`, con cuatro usuarios:
 
 ```sql
-SELECT current_user, almacen, count(*) AS productos, sum(valor_total_stock) AS valor
-FROM v_inventario_valorizado GROUP BY almacen;
+SELECT almacen_id, count(*) AS productos, sum(cantidad) AS unidades
+FROM inventario GROUP BY almacen_id;
 ```
 
 | Usuario | Almacén Central | Bodega Norte |
 |---|---|---|
-| `db_admin` | 5 productos, 4 140.00 | 2 productos, 316.50 |
-| `auditor` | 5 productos, 4 140.00 | 2 productos, 316.50 |
-| `usr_gestor_central` | 5 productos, 4 140.00 | (no aparece) |
-| `usr_gestor_norte` | (no aparece) | 2 productos, 316.50 |
+| `db_admin` | 5 productos, 62 unidades | 2 productos, 53 unidades |
+| `auditor` | 5 productos, 62 unidades | 2 productos, 53 unidades |
+| `usr_gestor_central` | 5 productos, 62 unidades | (no aparece) |
+| `usr_gestor_norte` | (no aparece) | 2 productos, 53 unidades |
+
+Antes se usaba la vista valorizada, pero el auditor ya no la ve porque muestra costos (ver Fase 2).
 
 Movimientos visibles: el auditor ve 151 del Central y 125 de la Norte (276 en total); el gestor y el cajero de la Norte ven solo los 125 de su bodega.
 

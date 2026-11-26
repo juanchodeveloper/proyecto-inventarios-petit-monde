@@ -384,36 +384,14 @@ ORDER BY fecha;
 
 SET search_path TO inventario;
 
--- Limpieza para poder correr el script otra vez ---------------------------
-
--- Los roles son de todo el servidor. Si ya existen, sus objetos de esta base pasan
--- a postgres (para no borrar tablas), se les quitan los permisos y se eliminan.
--- Si otra base del mismo servidor los usa (por ejemplo, otro proyecto con los
--- mismos nombres de rol), no se pueden borrar: se conservan y se reconfiguran abajo.
-DO $$
-DECLARE
-    r TEXT;
-BEGIN
-    FOREACH r IN ARRAY ARRAY['usr_prueba_admin', 'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
-                             'usr_gestor_regional', 'usr_cajero_norte',
-                             'operador_almacen', 'auditor', 'inventory_manager', 'db_admin']
-    LOOP
-        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
-            EXECUTE format('REASSIGN OWNED BY %I TO CURRENT_USER', r);
-            EXECUTE format('DROP OWNED BY %I', r);
-            BEGIN
-                EXECUTE format('DROP ROLE %I', r);
-            EXCEPTION WHEN dependent_objects_still_exist THEN
-                RAISE NOTICE 'El rol % se usa en otra base del servidor; se conserva.', r;
-            END;
-        END IF;
-    END LOOP;
-END $$;
-
 -- Roles de grupo y usuarios -----------------------------------------------
 
--- Se crean los que no existen y después se fijan sus atributos y membresías,
--- así queda igual aunque algún rol se haya conservado.
+-- Los roles son de todo el servidor y otro proyecto puede usar los mismos nombres
+-- del enunciado. Por eso no se borran ni se les quitan permisos (DROP OWNED también
+-- tocaría otras bases): se avisa cuáles ya existen, se crean los que faltan y
+-- después se fijan sus atributos y membresías. Los objetos de esta base ya se
+-- borraron con el DROP SCHEMA de 01.
+DROP ROLE IF EXISTS usr_prueba_admin;   -- lo crea y lo borra la prueba 1
 DO $$
 DECLARE
     r TEXT;
@@ -422,7 +400,9 @@ BEGIN
                              'usr_admin', 'usr_gestor_central', 'usr_gestor_norte',
                              'usr_gestor_regional', 'usr_cajero_norte']
     LOOP
-        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+            RAISE NOTICE 'El rol % ya existe en el servidor; se reutiliza.', r;
+        ELSE
             EXECUTE format('CREATE ROLE %I', r);
         END IF;
     END LOOP;
@@ -511,12 +491,14 @@ GRANT SELECT ON v_inventario_valorizado TO inventory_manager;
 
 -- auditor -----------------------------------------------------------------
 
--- Solo lectura sobre lo que usan los reportes y el historial de movimientos
--- (Fase 2: "solo lectura sobre reportes y movimientos"); no ve proveedores ni compras
-GRANT SELECT ON categoria, subcategoria, almacen, producto, inventario,
-                venta, venta_detalle, transferencia, movimiento_inventario,
-                v_inventario_valorizado
+-- Solo lectura sobre lo que usan el Reporte 2 y el historial de movimientos
+-- (Fase 2: "solo lectura sobre reportes y movimientos"). No ve costos, proveedores
+-- ni compras: el Reporte 1 se le niega justamente porque maneja costos.
+GRANT SELECT ON categoria, subcategoria, almacen, inventario,
+                venta, venta_detalle, transferencia, movimiento_inventario
     TO auditor;
+GRANT SELECT (producto_id, sku, nombre, subcategoria_id, precio_venta)
+    ON producto TO auditor;
 
 -- operador_almacen --------------------------------------------------------
 
@@ -892,6 +874,7 @@ $$;
 -- Las salidas no cuentan transferencias (solo cambian la mercancía de lugar).
 -- Stock promedio = saldo promedio al cierre de cada día del periodo.
 -- ABC por % acumulado del valor de salidas: A hasta 80 %, B hasta 95 %, C el resto.
+-- Índice de rotación = salidas / stock promedio (veces que se vendió el stock promedio).
 -- La validación de fechas está en la línea 6 del cuerpo, como el error de la prueba 14.
 CREATE FUNCTION sp_reporte_rotacion_inventario(
     p_fecha_inicio  DATE,
@@ -907,7 +890,8 @@ RETURNS TABLE (
     valor_total_salidas_usd   NUMERIC(14,2),
     promedio_diario_salidas   NUMERIC(10,2),
     dias_inventario_restante  INT,
-    clasificacion_abc         VARCHAR
+    clasificacion_abc         VARCHAR,
+    indice_rotacion           NUMERIC(10,2)
 )
 LANGUAGE plpgsql
 SET search_path = inventario, pg_temp
@@ -1012,7 +996,9 @@ BEGIN
                     WHEN COALESCE(a.pct_acumulado_previo, 0) < 80 THEN 'Clase A (Alta Rotación)'
                     WHEN a.pct_acumulado_previo < 95         THEN 'Clase B (Rotación Media)'
                     ELSE 'Clase C (Baja Rotación)'
-                END)::VARCHAR
+                END)::VARCHAR,
+               -- índice de rotación = salidas / stock promedio (sin stock, no se calcula)
+               ROUND(a.salidas / NULLIF(a.stock_promedio, 0), 2)::NUMERIC(10,2)
         FROM abc a
         ORDER BY a.valor_salidas DESC, a.sku;
 
@@ -1088,8 +1074,8 @@ BEGIN
 
     BEGIN
         -- Paso 1: revisar el stock de cada producto. FOR UPDATE bloquea la fila para
-        -- que otra venta no gaste las mismas unidades; el orden por producto_id evita
-        -- que dos ventas se bloqueen entre sí.
+        -- que otra venta no gaste las mismas unidades; bloquear siempre en el mismo
+        -- orden (producto_id) reduce el riesgo de interbloqueo entre ventas.
         FOR v_linea IN
             SELECT l.sku, l.cantidad, p.producto_id
             FROM unnest(p_skus, p_cantidades) AS l(sku, cantidad)
@@ -1326,6 +1312,7 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 2 (%): el gestor de inventario intenta crear un
 DO $$
 BEGIN
     CREATE ROLE usr_intruso LOGIN;                           -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1336,6 +1323,7 @@ END $$;
 DO $$
 BEGIN
     ALTER TABLE producto ADD COLUMN descuento NUMERIC(5,2);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1359,6 +1347,7 @@ DECLARE
     v_venta_id INT;   -- recibe el parámetro de salida
 BEGIN
     CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50], v_venta_id);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN raise_exception THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1372,7 +1361,9 @@ SELECT p.sku, i.cantidad
 FROM inventario i JOIN producto p USING (producto_id)
 WHERE i.almacen_id = 1 AND p.sku IN ('ELE-101', 'ELE-105', 'OFF-201')
 ORDER BY p.sku;
-SELECT count(*) AS ventas_registradas FROM venta;
+SELECT (SELECT count(*) FROM venta)         AS ventas,
+       (SELECT count(*) FROM venta_detalle) AS detalles,
+       (SELECT count(*) FROM movimiento_inventario WHERE venta_id IS NOT NULL) AS movimientos_de_venta;
 
 -- Prueba 4: reporte de valoración del Almacén Central con margen de 10 % ---
 SET ROLE db_admin;
@@ -1413,6 +1404,7 @@ DECLARE
     v_transferencia_id INT;
 BEGIN
     CALL sp_transferir_inventario(1, 2, 'ELE-101', 5000, v_transferencia_id);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN raise_exception THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1479,6 +1471,7 @@ DO $$ BEGIN RAISE NOTICE 'Prueba 10 (%): un rol operativo sin permisos analític
 DO $$
 BEGIN
     PERFORM * FROM sp_reporte_valoracion_reabastecimiento(1, 10.0);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1499,6 +1492,7 @@ DO $$
 BEGIN
     INSERT INTO producto (sku, nombre, subcategoria_id, proveedor_id, costo_unitario, precio_venta)
     VALUES ('ELE-999', 'Producto de prueba', 1, 1, 10.00, 20.00);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1541,6 +1535,7 @@ DECLARE
     v_contexto TEXT;
 BEGIN
     PERFORM * FROM sp_reporte_rotacion_inventario('2026-05-01'::DATE, '2026-01-01'::DATE, NULL);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN raise_exception THEN
         GET STACKED DIAGNOSTICS v_contexto = PG_EXCEPTION_CONTEXT;
@@ -1559,6 +1554,7 @@ DECLARE
     v_venta_id INT;
 BEGIN
     CALL sp_procesar_venta(2, ARRAY['ACC-301'], ARRAY[1], v_venta_id);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
@@ -1571,6 +1567,7 @@ DECLARE
     v_transferencia_id INT;
 BEGIN
     CALL sp_transferir_inventario(1, 2, 'ELE-101', 1, v_transferencia_id);  -- debe fallar
+    RAISE NOTICE 'Resultado inesperado: la operación se permitió.';
 EXCEPTION
     WHEN insufficient_privilege THEN
         RAISE NOTICE 'ERROR obtenido: %', SQLERRM;
