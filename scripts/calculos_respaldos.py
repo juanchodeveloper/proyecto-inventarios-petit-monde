@@ -1,4 +1,4 @@
-"""Cálculos del plan de respaldos de la Fase 6 (Proyecto III, Petit Monde).
+﻿"""Cálculos del plan de respaldos de la Fase 6 (Proyecto III, Petit Monde).
 
 Todos los datos de entrada salen del enunciado, salvo los marcados como
 SUPUESTO. Unidades decimales: 1 GB = 1000 MB, 1 TB = 1000 GB.
@@ -25,8 +25,8 @@ SEGMENTO_WAL_MB = 16            # tamaño por defecto de un segmento WAL
 ARCHIVE_TIMEOUT_MIN = 5         # cambio forzado de segmento
 RETENCION_SEMANALES = 3         # cubren la cadena de 14 días de incrementales
 RETENCION_MENSUALES = 6         # respaldos completos mensuales (auditoría)
-RETENCION_WAL_DIAS = 14
-VENTANA_NOCTURNA_H = 8          # SUPUESTO: operación 6:00-22:00, ventana 22:00-6:00
+RETENCION_WAL_DIAS = 21         # cubre el completo semanal más viejo (3 semanas)
+VENTANA_NOCTURNA_H = 8          # SUPUESTO: operación 6:00-22:00; el completo va del sábado 22:00 al domingo 6:00
 UMBRAL_ALERTA = 0.80            # alerta preventiva al 80 % del disco
 VELOCIDAD_DISCO_MB_S = 100      # SUPUESTO: lectura/escritura sostenida al restaurar
 INCREMENTALES_POR_CADENA = 6    # lunes a sábado después del completo del domingo

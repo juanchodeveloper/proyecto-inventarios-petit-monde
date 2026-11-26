@@ -28,7 +28,31 @@ Lo que este proyecto ya hacía mejor que la referencia y se conserva: el script 
 
 El segundo punto confirma algo que ya estaba identificado: esas dos columnas del Reporte 1 dependen del día en que se ejecuta. Se revisa en la fase siguiente.
 
-## 3. Lista de cumplimiento del enunciado
+## 3. Revisión con los agentes de backend-design (Fase 10)
+
+Se revisó el código con tres agentes: esquema, seguridad y escenarios de falla. Lo que se corrigió:
+
+| Hallazgo | Corrección |
+|---|---|
+| Un movimiento podía apuntar a una venta o transferencia de otra sucursal (las llaves foráneas no pasan por el RLS) | La política de movimientos exige que la referencia sea del mismo almacén; el cajero tiene su propia política |
+| La bitácora de reportes recibía el usuario como parámetro y se podía falsificar | `fn_registrar_reporte` toma el usuario de la sesión y solo acepta el nombre del Reporte 2 |
+| Si otra base del servidor usa los mismos roles, el script fallaba al borrarlos | Los roles en uso se conservan y se reconfiguran |
+| En una sesión nueva, los ejemplos del enunciado no encontraban las funciones | `search_path` por defecto de la base y fijo en los reportes |
+| El Reporte 1 cambiaba según el día de ejecución | La ventana de 90 días termina en el último movimiento registrado |
+| Faltaban restricciones de coherencia en movimientos | CHECK de tipo de movimiento e índices únicos por venta y transferencia |
+| Pasillo y estante podían quedar a medias; teléfono aceptaba solo guiones | Dos CHECK nuevos |
+| El auditor leía proveedores y órdenes de compra | Solo lee lo de reportes y movimientos (Fase 2) |
+| Las pruebas aceptaban cualquier error como esperado | Cada bloque atrapa solo su tipo de error |
+| En pgAdmin no se veía el resultado al ejecutar una prueba sola | Un solo `RESET ROLE` al final |
+| Tildes deformadas con psql en Windows | `SET client_encoding = 'UTF8'` al inicio |
+| Una transferencia a un almacén nuevo dejaba mínimo y óptimo en 0 | Se copian del origen |
+| Plan de respaldos: WAL de 14 días no cubría el tercer completo; ventana de 6 h contra un cálculo de 8 h; RTO sin reserva | WAL de 21 días, completo del sábado 22:00 al domingo 6:00, RTO con reserva de 45 minutos y alerta del archivado |
+
+No se cambió: el límite de rango de fechas del Reporte 2 y el dueño de la función de bitácora, porque el enunciado no lo pide y no afecta las pruebas.
+
+Las 15 pruebas siguen dando lo mismo en psql y como pgAdmin, también corriendo el script en una segunda base del mismo servidor.
+
+## 4. Lista de cumplimiento del enunciado
 
 | Requisito del enunciado | Dónde se cumple | Cómo se demuestra |
 |---|---|---|

@@ -17,8 +17,10 @@ Motor: PostgreSQL 18.
 | 6. Respaldos y recuperación | Lista ([cuadro y cálculos](docs/08_respaldos.md)) |
 | 7. Script único e informe | Lista ([script](entrega/Proyecto_III_Petit_Monde.sql) e [informe](informe/Proyecto%20III%20-%20Petit%20Monde.pdf)) |
 | 8. Revisión: cumplimiento y funcionamiento | Lista ([pruebas en psql y pgAdmin](docs/07_pruebas.md)) |
-| 9. Revisión: detalles y estética | Pendiente |
-| 10. Entrega final | Pendiente |
+| 9. Revisión: detalles y comparación con el Proyecto 2 | Lista ([revisión](docs/09_revision_benchmarking.md)) |
+| 10. Revisión con backend-design | Lista ([revisión](docs/09_revision_benchmarking.md)) |
+| 11. Revisión cruzada con ChatGPT | Pendiente |
+| 12. Entrega final | Pendiente |
 
 ## Configuración local (una sola vez)
 

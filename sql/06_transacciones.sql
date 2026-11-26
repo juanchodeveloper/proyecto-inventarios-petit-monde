@@ -191,9 +191,13 @@ BEGIN
         WHERE producto_id = v_producto_id
           AND almacen_id  = p_almacen_origen_id;
 
-        -- Paso 4: entrada en el destino; si el producto no estaba ahí, se crea la fila
-        INSERT INTO inventario (producto_id, almacen_id, cantidad)
-        VALUES (v_producto_id, p_almacen_destino_id, p_cantidad)
+        -- Paso 4: entrada en el destino. Si el producto no estaba ahí, se crea la fila
+        -- con el mínimo y el óptimo del origen (la ubicación queda pendiente).
+        INSERT INTO inventario (producto_id, almacen_id, cantidad, stock_minimo, stock_optimo)
+        SELECT v_producto_id, p_almacen_destino_id, p_cantidad, o.stock_minimo, o.stock_optimo
+        FROM inventario o
+        WHERE o.producto_id = v_producto_id
+          AND o.almacen_id  = p_almacen_origen_id
         ON CONFLICT (producto_id, almacen_id)
         DO UPDATE SET cantidad = inventario.cantidad + EXCLUDED.cantidad;
 

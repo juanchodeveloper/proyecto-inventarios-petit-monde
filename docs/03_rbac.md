@@ -50,10 +50,10 @@ S = SELECT, I = INSERT, U = UPDATE, D = DELETE, U(cantidad) = UPDATE solo de la 
 | `categoria` | tabla | S, I, U, D | S | S | S |
 | `inventario` | tabla | S, I, U, D | S, I, U | S | S, U(cantidad) |
 | `movimiento_inventario` | tabla | S, I, U, D | S, I | S | S, I |
-| `orden_compra` | tabla | S, I, U, D | S | S | — |
-| `orden_compra_detalle` | tabla | S, I, U, D | S | S | — |
+| `orden_compra` | tabla | S, I, U, D | S | — | — |
+| `orden_compra_detalle` | tabla | S, I, U, D | S | — | — |
 | `producto` | tabla | S, I, U, D | S, I, U | S | S(sin costos) |
-| `proveedor` | tabla | S, I, U, D | S | S | — |
+| `proveedor` | tabla | S, I, U, D | S | — | — |
 | `subcategoria` | tabla | S, I, U, D | S | S | S |
 | `transferencia` | tabla | S, I, U, D | S, I | S | — |
 | `usuario_almacen` | tabla | S, I, U, D | S | — | S |
@@ -66,6 +66,7 @@ Decisiones detrás de la matriz:
 - **Nadie fuera de `db_admin` puede borrar.** Las ventas, transferencias y movimientos son historia: se registran y no se modifican. Si hay un error, se corrige con un movimiento nuevo, lo que mantiene la trazabilidad que pide el caso.
 - **`inventory_manager` lee, inserta y actualiza productos y stock**, que es exactamente lo que pide el enunciado. Las órdenes de compra solo las consulta, porque el Reporte 1 necesita las unidades pendientes y nada más.
 - **`operador_almacen` solo puede cambiar la columna `cantidad`** del stock (permiso a nivel de columna). Puede descontar existencias al vender, pero no tocar el mínimo, el óptimo ni la ubicación.
+- **`auditor` solo lee lo que usan los reportes y el historial de movimientos.** La Fase 2 lo define con «permisos estrictos de solo lectura sobre reportes y movimientos», así que no ve proveedores ni órdenes de compra, que ningún reporte usa.
 - **`operador_almacen` no ve costos**: no tiene acceso a la vista de valorización ni a los proveedores, y en `producto` puede leer todas las columnas menos `costo_unitario`.
 - **`usuario_almacen`** solo la leen los roles que tienen RLS por sucursal, y cada usuario ve únicamente su propia fila (ver Fase 3).
 - **El cajero tiene permisos directos sobre ventas y stock.** Las rutinas se ejecutan con los permisos de quien las llama (`SECURITY INVOKER`), para que el RLS limite la operación a su sucursal. El enunciado prohíbe las inserciones directas solo al auditor y a usuarios genéricos, no a los roles operativos.

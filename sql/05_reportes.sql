@@ -20,21 +20,29 @@ REVOKE ALL ON bitacora_reporte FROM PUBLIC;
 GRANT SELECT ON bitacora_reporte TO auditor;
 
 -- El auditor no tiene INSERT sobre la bitácora: registra a través de esta
--- función SECURITY DEFINER, que solo hace un INSERT. El search_path fijo evita
--- que la engañen con una tabla temporal del mismo nombre.
-CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT,
-                                     p_filas INT, p_usuario TEXT)
+-- función SECURITY DEFINER, que solo hace un INSERT. El usuario no se recibe
+-- como parámetro (se podría falsificar): se toma de la sesión. Dentro de una
+-- función DEFINER, current_user es el dueño; current_setting('role') guarda el
+-- rol de SET ROLE, y si no hubo SET ROLE vale 'none' y se usa session_user.
+CREATE FUNCTION fn_registrar_reporte(p_reporte TEXT, p_parametros TEXT, p_filas INT)
 RETURNS VOID
-LANGUAGE sql
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = inventario, pg_temp
 AS $$
+BEGIN
+    IF p_reporte IS DISTINCT FROM 'sp_reporte_rotacion_inventario' THEN
+        RAISE EXCEPTION 'Reporte no válido para la bitácora: %', p_reporte;
+    END IF;
     INSERT INTO bitacora_reporte (reporte, parametros, filas, usuario)
-    VALUES (p_reporte, p_parametros, p_filas, p_usuario);
+    VALUES (p_reporte, p_parametros, p_filas,
+            CASE WHEN current_setting('role') = 'none' THEN session_user
+                 ELSE current_setting('role') END);
+END;
 $$;
-ALTER FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT) OWNER TO db_admin;
-REVOKE ALL ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
+ALTER FUNCTION fn_registrar_reporte(TEXT, TEXT, INT) OWNER TO db_admin;
+REVOKE ALL ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT)
     TO inventory_manager, auditor;
 
 
@@ -44,7 +52,7 @@ GRANT EXECUTE ON FUNCTION fn_registrar_reporte(TEXT, TEXT, INT, TEXT)
 -- Estados: Agotado (0 unidades), Crítico (ni con lo pendiente llega al mínimo),
 -- En riesgo (debajo del mínimo más el margen) y Óptimo.
 -- Cantidad a pedir = stock óptimo - stock actual, como dice el enunciado.
--- Stock promedio y unidades de salida son de los últimos 90 días (prueba 4).
+-- Stock promedio y unidades de salida son de los 90 días hasta el último movimiento (prueba 4).
 CREATE FUNCTION sp_reporte_valoracion_reabastecimiento(
     p_almacen_id    INT           DEFAULT NULL,
     p_margen_alerta NUMERIC(5,2)  DEFAULT 0
@@ -68,11 +76,15 @@ RETURNS TABLE (
     valor_inventario_almacen  NUMERIC(14,2)
 )
 LANGUAGE plpgsql
+SET search_path = inventario, pg_temp
 AS $$
 #variable_conflict use_column
 DECLARE
     v_margen NUMERIC(5,2) := COALESCE(p_margen_alerta, 0);
-    v_desde  DATE := CURRENT_DATE - 89;   -- ventana de 90 días para el consumo
+    -- los 90 días terminan en el último movimiento registrado: en la operación
+    -- diaria es hoy, y con los datos de prueba el resultado no cambia según el día
+    v_hasta  DATE := COALESCE((SELECT max(m.fecha)::DATE FROM movimiento_inventario m), CURRENT_DATE);
+    v_desde  DATE := v_hasta - 89;
 BEGIN
     -- las validaciones van fuera del bloque EXCEPTION para que el mensaje llegue tal cual
     IF v_margen < 0 OR v_margen > 100 THEN
@@ -151,10 +163,11 @@ BEGIN
                   AND m.tipo = 'SALIDA'
                   AND m.transferencia_id IS NULL
                   AND m.fecha >= v_desde
+                  AND m.fecha <  v_hasta + 1
             ), 0),
             stock_promedio = COALESCE((
                 SELECT AVG(saldo.cantidad)
-                FROM generate_series(v_desde, CURRENT_DATE, INTERVAL '1 day') AS dia
+                FROM generate_series(v_desde, v_hasta, INTERVAL '1 day') AS dia
                 CROSS JOIN LATERAL (
                     SELECT COALESCE(SUM(CASE WHEN m.tipo = 'ENTRADA' THEN m.cantidad
                                              ELSE -m.cantidad END), 0) AS cantidad
@@ -217,6 +230,7 @@ RETURNS TABLE (
     clasificacion_abc         VARCHAR
 )
 LANGUAGE plpgsql
+SET search_path = inventario, pg_temp
 AS $$
 #variable_conflict use_column
 DECLARE v_dias INT; v_filas INT;
@@ -329,8 +343,7 @@ BEGIN
             'sp_reporte_rotacion_inventario',
             format('inicio=%s, fin=%s, categoria=%s', p_fecha_inicio, p_fecha_fin,
                    COALESCE(p_categoria_id::TEXT, 'todas')),
-            v_filas,
-            current_user);
+            v_filas);
 
     EXCEPTION
         WHEN OTHERS THEN

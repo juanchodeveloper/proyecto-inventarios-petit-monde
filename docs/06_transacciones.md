@@ -41,7 +41,7 @@ CALL sp_procesar_venta(1, ARRAY['ELE-101', 'ELE-105', 'OFF-201'], ARRAY[2, 1, 50
 ERROR:  Venta cancelada, no se guardó ningún cambio: Stock insuficiente de OFF-201 en el almacén 1: hay 8 unidades y se piden 50.
 ```
 
-Después del `ROLLBACK`, la tabla `venta` tiene las mismas filas que antes y el stock de los tres productos no cambió (15, 35 y 8). Es justo el caso que describe el enunciado: sin la transacción, ELE-101 y ELE-105 se habrían descontado y el pedido habría quedado registrado a medias.
+Después del `ROLLBACK`, la tabla `venta` tiene las mismas filas que antes y el stock de los tres productos no cambió (15, 35 y 8). En este caso la validación detecta el problema antes de escribir nada. La transacción protege el otro caso: que un paso falle después de las primeras escrituras, por ejemplo si otra venta gastó el stock entre la revisión y el descuento.
 
 ## 2. Rutina 2: `sp_transferir_inventario(p_origen, p_destino, p_sku, p_cantidad)`
 
@@ -65,7 +65,7 @@ Validaciones de parámetros: datos obligatorios, cantidad mayor que cero, almace
 
 | Caso | Resultado |
 |---|---|
-| `db_admin` traslada 5 unidades de ELE-101 del almacén 1 al 2. ELE-101 no existía en Bodega Norte | `COMMIT`. Central queda con 10, Bodega Norte con 5 (fila nueva), y hay dos movimientos con `transferencia_id = 1` |
+| `db_admin` traslada 5 unidades de ELE-101 del almacén 1 al 2. ELE-101 no existía en Bodega Norte | `COMMIT`. Central queda con 10, Bodega Norte con 5 (fila nueva, con el mínimo y el óptimo del origen), y hay dos movimientos con `transferencia_id = 1` |
 | `db_admin` intenta trasladar 5000 unidades | `ERROR: Transferencia cancelada, el inventario quedó intacto: Stock insuficiente de ELE-101 en el almacén 1: hay 10 unidades y se quieren trasladar 5000.` Tras el `ROLLBACK` siguen 10 y 5 |
 | `usr_gestor_regional` (almacenes 1 y 2) traslada 2 unidades de vuelta | `COMMIT`. Como la fila ya existía en el destino, solo se suman las unidades |
 
