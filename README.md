@@ -20,7 +20,7 @@ Motor: PostgreSQL 18.
 | 9. Revisión: detalles y comparación con el Proyecto 2 | Lista ([revisión](docs/09_revision_benchmarking.md)) |
 | 10. Revisión con backend-design | Lista ([revisión](docs/09_revision_benchmarking.md)) |
 | 11. Revisión cruzada con ChatGPT | Lista |
-| 12. Entrega final | Pendiente |
+| 12. Entrega final | Lista |
 
 ## Configuración local (una sola vez)
 
